@@ -18,6 +18,11 @@ struct ggml_hrx_mul_mat_vec_tune {
     int64_t xs_max_k;        // At most 4096. The vec_xs kernel keeps 16 superblocks of activations in registers.
     int64_t xs_wg_per_cu;
     int64_t xs_depth;        // At most 4. Pipeline depth of the vec_xs row passes.
+    // Decode block: the vec kernel for one input column.
+    int64_t rows_per_wave;   // At most 4. Weight rows that one wave reads per pass of the activations. 1 uses the base vec kernel.
+    int64_t vec_depth;       // At most 4. Pipeline depth of the vec kernels.
+    int64_t split_rows;      // Matrices with this many rows or fewer use the split-K kernel. 0 disables it.
+    int64_t split_k;         // Waves that share the K range of one row. Divides rows.
 };
 
 // Op dispatch values for one architecture.

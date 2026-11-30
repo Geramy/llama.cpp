@@ -1,6 +1,7 @@
 #include "ggml-hrx-ops.h"
 
 #include <climits>
+#include <cstdlib>
 #include <string>
 
 // The matrix-op kernel (kernels/matmul/mul_mat_wmma.loom) gets wave32 providers for gfx11 and gfx12 from motifs/wmma.loom.
@@ -134,7 +135,28 @@ bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * nod
     ggml_hrx_elem_strides(x, xs);
     ggml_hrx_elem_strides(node, ds);
 
-    const ggml_hrx_mul_mat_vec_tune & mv = ctx->device->tune->mul_mat_vec[w->type];
+    ggml_hrx_mul_mat_vec_tune mv = ctx->device->tune->mul_mat_vec[w->type];
+    // Environment overrides for experiments.
+    {
+        static const char * e_sr   = std::getenv("GGML_HRX_MV_SPLIT_ROWS");
+        static const char * e_sk   = std::getenv("GGML_HRX_MV_SPLIT_K");
+        if (e_sr)   mv.split_rows = atoi(e_sr);
+        if (e_sk)   mv.split_k = atoi(e_sk);
+        static const char * e_rows = std::getenv("GGML_HRX_MV_ROWS");
+        static const char * e_ra   = std::getenv("GGML_HRX_MV_READ_AHEAD");
+        static const char * e_wg   = std::getenv("GGML_HRX_MV_XS_WG");
+        static const char * e_dep  = std::getenv("GGML_HRX_MV_XS_DEPTH");
+        static const char * e_xsk  = std::getenv("GGML_HRX_MV_XS_MAX_K");
+        static const char * e_rpw  = std::getenv("GGML_HRX_MV_RPW");
+        static const char * e_vd   = std::getenv("GGML_HRX_MV_DEPTH");
+        if (e_rpw)  mv.rows_per_wave = atoi(e_rpw);
+        if (e_vd)   mv.vec_depth = atoi(e_vd);
+        if (e_rows) mv.rows = atoi(e_rows);
+        if (e_ra)   mv.read_ahead_cols = atoi(e_ra);
+        if (e_wg)   mv.xs_wg_per_cu = atoi(e_wg);
+        if (e_dep)  mv.xs_depth = atoi(e_dep);
+        if (e_xsk)  mv.xs_max_k = atoi(e_xsk);
+    }
     // The vector kernels read K in 256-value superblocks with 4-wide activation loads.
     // The choice does not depend on the column count. Thus a column gets the same result for each batch size.
     const bool k_tail = w->ne[0] % 256 != 0;
@@ -181,7 +203,10 @@ bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * nod
     const bool    wide     = wmma && x->ne[1] >= wide_min;
     desc.file   = wmma ? "matmul/mul_mat_wmma.loom" : "matmul/mul_mat.loom";
     const bool c256 = wide && ggml_hrx_env_i64("GGML_HRX_WMMA_C256", ctx->device->tune->mul_mat_wmma_c256) != 0 && x->ne[1] >= 256;
-    desc.symbol = c256 ? "ggml_mul_mat_wmma256c" : wide ? "ggml_mul_mat_wmma128" : wmma ? "ggml_mul_mat_wmma" : vec_xs ? "ggml_mul_mat_vec_xs" : vec ? "ggml_mul_mat_vec" : "ggml_mul_mat_tiled";
+    // The decode kernels read one input column.
+    const bool sk = vec && x->ne[1] == 1 && w->ne[1] <= mv.split_rows;
+    const bool mr = vec && !sk && x->ne[1] == 1 && mv.rows_per_wave > 1;
+    desc.symbol = c256 ? "ggml_mul_mat_wmma256c" : wide ? "ggml_mul_mat_wmma128" : wmma ? "ggml_mul_mat_wmma" : vec_xs ? "ggml_mul_mat_vec_xs" : sk ? "ggml_mul_mat_vec_sk" : mr ? "ggml_mul_mat_vec_mr" : vec ? "ggml_mul_mat_vec" : "ggml_mul_mat_tiled";
     desc.libs   = { "motifs/common.loom", "motifs/float.loom", "motifs/iq3_s.loom", "motifs/iq4.loom", "motifs/kq.loom", "motifs/q3_k.loom",
                     "motifs/q4_0.loom", "motifs/q6_k.loom", "motifs/q8_0.loom", "matmul/lib/mm_core.loom", "matmul/lib/mm_vec.loom" };
     if (wmma) {
@@ -199,6 +224,13 @@ bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * nod
     } else if (vec) {
         desc.config.push_back({ "ggml.mul_mat.vec_rows", std::to_string(mv.rows) });
         desc.config.push_back({ "ggml.mul_mat.vec_read_ahead_cols", std::to_string(mv.read_ahead_cols) });
+        desc.config.push_back({ "ggml.mul_mat.vec_depth", std::to_string(mv.vec_depth) });
+        if (sk) {
+            desc.config.push_back({ "ggml.mul_mat.vec_splitk", std::to_string(mv.split_k) });
+        }
+        if (mr) {
+            desc.config.push_back({ "ggml.mul_mat.vec_rpw", std::to_string(mv.rows_per_wave) });
+        }
     }
     ggml_hrx_kernel * kernel = ggml_hrx_get_kernel(ctx->device, desc);
 
