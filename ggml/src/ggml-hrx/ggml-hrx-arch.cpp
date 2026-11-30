@@ -56,6 +56,8 @@ static constexpr ggml_hrx_tune ggml_hrx_tune_rdna3_5 = [] {
             /* .split_k         = */ 8,
         };
     }
+    // The workgroup fills the IQ3_S grid table in LDS. Larger workgroups fill it less often.
+    t.mul_mat_vec[GGML_TYPE_IQ3_S].rows = 16;
     t.elementwise_wg_size    = 256;
     t.norm_wg_size           = 256;
     t.concat_tile            = 32;
