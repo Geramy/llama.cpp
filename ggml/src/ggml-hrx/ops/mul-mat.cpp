@@ -271,6 +271,9 @@ bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * nod
         desc.config.push_back({ "ggml.mul_mat.vec_rows", std::to_string(mv.rows) });
         desc.config.push_back({ "ggml.mul_mat.vec_read_ahead_cols", std::to_string(mv.read_ahead_cols) });
         desc.config.push_back({ "ggml.mul_mat.vec_depth", std::to_string(mv.vec_depth) });
+        if (sk || mr) {
+            desc.config.push_back({ "ggml.mul_mat.vec_sb_even", w->ne[0] % 512 == 0 ? "1" : "0" });
+        }
         if (sk) {
             desc.config.push_back({ "ggml.mul_mat.vec_splitk", std::to_string(mv.split_k) });
         }

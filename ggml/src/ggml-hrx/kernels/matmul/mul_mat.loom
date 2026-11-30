@@ -20,6 +20,9 @@ config.decl @ggml.mul_mat.vec_read_ahead_cols : %value: index where [range(%valu
 
 config.decl @ggml.mul_mat.vec_depth : %value: index where [range(%value, 1, 4)]
 
+// 1: K is a multiple of 512. Then each lane has a superblock in each step.
+config.decl @ggml.mul_mat.vec_sb_even : %value: index where [range(%value, 0, 1)]
+
 // ggml_mul_mat_vec_mr: weight rows of a wave.
 config.decl @ggml.mul_mat.vec_rpw : %value: index where [range(%value, 1, 4)]
 
@@ -318,6 +321,8 @@ kernel.def target(@ggml_wave32) export("ggml_mul_mat_vec_mr") @ggml_mul_mat_vec_
   %n_sb_round = index.add %n_sb, %c1 : index
   %n_steps = index.div %n_sb_round, %c2 : index
   %depth = config.get @ggml.mul_mat.vec_depth : index
+  %sb_even_cfg = config.get @ggml.mul_mat.vec_sb_even : index
+  %sb_even = index.cmp eq, %sb_even_cfg, %c1 : index
   scf.if %use0 {
     %w_batch, %x_batch, %d_batch = func.call @ggml_hrx_mul_mat_batch(%batch, %ne12, %r2, %r3, %w_s2, %w_s3, %x_s2, %x_s3, %d_s2, %d_s3) : (index, index, index, index, index, index, index, index, index, index) -> (index, index, index)
     %row_units = index.mul %n_sb, %sb_units : index
@@ -345,7 +350,8 @@ kernel.def target(@ggml_wave32) export("ggml_mul_mat_vec_mr") @ggml_mul_mat_vec_
       %a0, %a1, %a2, %a3 = scf.for %step = [%c0 to %n_steps step %c1](%s0 = %zero4 : vector<4xf32>, %s1 = %zero4 : vector<4xf32>, %s2 = %zero4 : vector<4xf32>, %s3 = %zero4 : vector<4xf32>) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>) pipeline(%depth) {
         %step_sb = index.mul %step, %c2 : index
         %sb_raw = index.add %step_sb, %sb_lane : index
-        %sb_in = index.cmp ult, %sb_raw, %n_sb : index
+        %sb_in0 = index.cmp ult, %sb_raw, %n_sb : index
+        %sb_in = scf.select %sb_even, %true, %sb_in0 : i1
         %sb = scf.select %sb_in, %sb_raw, %last_sb : index
         %sb_offset = index.scale %sb, %sb_bytes : index, offset -> offset
         %sbb0 = index.add %wb0, %sb_offset : offset
@@ -476,6 +482,8 @@ kernel.def target(@ggml_wave32) export("ggml_mul_mat_vec_sk") @ggml_mul_mat_vec_
   %n_sb_round = index.add %n_sb, %c1 : index
   %n_steps = index.div %n_sb_round, %c2 : index
   %depth = config.get @ggml.mul_mat.vec_depth : index
+  %sb_even_cfg = config.get @ggml.mul_mat.vec_sb_even : index
+  %sb_even = index.cmp eq, %sb_even_cfg, %c1 : index
   %w_batch, %x_batch, %d_batch = func.call @ggml_hrx_mul_mat_batch(%batch, %ne12, %r2, %r3, %w_s2, %w_s3, %x_s2, %x_s3, %d_s2, %d_s3) : (index, index, index, index, index, index, index, index, index, index) -> (index, index, index)
   %row_off = index.mul %row_cl, %w_s1 : index
   %w_units = index.add %w_batch, %row_off : index
@@ -491,7 +499,8 @@ kernel.def target(@ggml_wave32) export("ggml_mul_mat_vec_sk") @ggml_mul_mat_vec_
   %acc = scf.for %step = [%s to %n_steps step %split](%s0 = %zero4 : vector<4xf32>) -> (vector<4xf32>) pipeline(%depth) {
     %step_sb = index.mul %step, %c2 : index
     %sb_raw = index.add %step_sb, %sb_lane : index
-    %sb_in = index.cmp ult, %sb_raw, %n_sb : index
+    %sb_in0 = index.cmp ult, %sb_raw, %n_sb : index
+    %sb_in = scf.select %sb_even, %true, %sb_in0 : i1
     %sb = scf.select %sb_in, %sb_raw, %last_sb : index
     %sb_offset = index.scale %sb, %sb_bytes : index, offset -> offset
     %sbb = index.add %wb, %sb_offset : offset
