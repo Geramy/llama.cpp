@@ -18,8 +18,16 @@ bool ggml_hrx_op_cpy(ggml_backend_hrx_context * ctx, const ggml_tensor * node);
 bool ggml_hrx_supports_concat(const ggml_hrx_device_context * dev, const ggml_tensor * op);
 bool ggml_hrx_op_concat(ggml_backend_hrx_context * ctx, const ggml_tensor * node);
 
+bool ggml_hrx_supports_get_rows(const ggml_hrx_device_context * dev, const ggml_tensor * op);
+bool ggml_hrx_op_get_rows(ggml_backend_hrx_context * ctx, const ggml_tensor * node);
 bool ggml_hrx_supports_set_rows(const ggml_hrx_device_context * dev, const ggml_tensor * op);
 bool ggml_hrx_op_set_rows(ggml_backend_hrx_context * ctx, const ggml_tensor * node);
+
+bool ggml_hrx_supports_rms_norm(const ggml_hrx_device_context * dev, const ggml_tensor * op);
+bool ggml_hrx_op_rms_norm(ggml_backend_hrx_context * ctx, const ggml_tensor * node);
+
+bool ggml_hrx_supports_rope(const ggml_hrx_device_context * dev, const ggml_tensor * op);
+bool ggml_hrx_op_rope(ggml_backend_hrx_context * ctx, const ggml_tensor * node);
 
 bool ggml_hrx_supports_mul_mat(const ggml_hrx_device_context * dev, const ggml_tensor * op);
 bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * node);
