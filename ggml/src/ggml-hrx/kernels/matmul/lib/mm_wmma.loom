@@ -167,3 +167,63 @@ func.def inline @ggml_hrx_mm_wmma_stage_input128(%input: buffer, %x_span: index,
   vector.store %x3, %x_view[%col, %k_local3] : vector<8xf16>, view<128x72xf16>
   func.return
 }
+
+// Four 8-value loads of one input column at k + k_local0.
+func.def inline @ggml_hrx_mm_wmma_input32(%input: buffer, %x_span: index, %col_base: index, %col_valid: i1, %k: index, %k_size: index, %k_local0: index) -> (vector<8xf16>, vector<8xf16>, vector<8xf16>, vector<8xf16>) {
+  %c8 = index.constant 8 : index
+  %c16 = index.constant 16 : index
+  %c24 = index.constant 24 : index
+  %kb = index.add %k, %k_local0 : index
+  %k1 = index.add %kb, %c8 : index
+  %k2 = index.add %kb, %c16 : index
+  %k3 = index.add %kb, %c24 : index
+  %x0 = func.call @ggml_hrx_mm_wmma_input8(%input, %x_span, %col_base, %col_valid, %kb, %k_size) : (buffer, index, index, i1, index, index) -> (vector<8xf16>)
+  %x1 = func.call @ggml_hrx_mm_wmma_input8(%input, %x_span, %col_base, %col_valid, %k1, %k_size) : (buffer, index, index, i1, index, index) -> (vector<8xf16>)
+  %x2 = func.call @ggml_hrx_mm_wmma_input8(%input, %x_span, %col_base, %col_valid, %k2, %k_size) : (buffer, index, index, i1, index, index) -> (vector<8xf16>)
+  %x3 = func.call @ggml_hrx_mm_wmma_input8(%input, %x_span, %col_base, %col_valid, %k3, %k_size) : (buffer, index, index, i1, index, index) -> (vector<8xf16>)
+  func.return %x0, %x1, %x2, %x3 : vector<8xf16>, vector<8xf16>, vector<8xf16>, vector<8xf16>
+}
+
+// 512 threads: 4 threads for each of the 128 rows. A thread stages 16 values.
+func.def inline @ggml_hrx_mm_wmma_stage_weights512(%wtype: index, %weight: buffer, %lut: buffer, %w_span: index, %row_base: index, %row_valid: i1, %k: index, %k_size: index, %w_stage: buffer) {
+  %t0 = kernel.workitem.id<x> : index
+  %t = index.assume %t0 [range(%t0, 0, 511)] : index
+  %c4 = index.constant 4 : index
+  %c8 = index.constant 8 : index
+  %c32 = index.constant 32 : index
+  %c0_offset = index.constant 0 : offset
+  %row = index.div %t, %c4 : index
+  %part = index.rem %t, %c4 : index
+  %k_local = index.mul %part, %c8 : index
+  %k_local_high = index.add %k_local, %c32 : index
+  %w_low, %w_high = template.apply<@ggml.weight.wmma16>(%wtype, %weight, %lut, %w_span, %row_base, %row_valid, %k, %k_size, %part) : (index, buffer, buffer, index, index, i1, index, index, index) -> (vector<8xf16>, vector<8xf16>)
+  %w_view = buffer.view %w_stage[%c0_offset] : buffer -> view<128x72xf16>
+  vector.store %w_low, %w_view[%row, %k_local] : vector<8xf16>, view<128x72xf16>
+  vector.store %w_high, %w_view[%row, %k_local_high] : vector<8xf16>, view<128x72xf16>
+  func.return
+}
+
+// 512 threads: 2 threads for each of the 256 columns. A thread stages 32 values.
+func.def inline @ggml_hrx_mm_wmma_stage_input256(%input: buffer, %x_span: index, %col_base: index, %col_valid: i1, %k: index, %k_size: index, %x_stage: buffer) {
+  %t0 = kernel.workitem.id<x> : index
+  %t = index.assume %t0 [range(%t0, 0, 511)] : index
+  %c2 = index.constant 2 : index
+  %c8 = index.constant 8 : index
+  %c16 = index.constant 16 : index
+  %c24 = index.constant 24 : index
+  %c32 = index.constant 32 : index
+  %c0_offset = index.constant 0 : offset
+  %col = index.div %t, %c2 : index
+  %part = index.rem %t, %c2 : index
+  %k_local0 = index.mul %part, %c32 : index
+  %k_local1 = index.add %k_local0, %c8 : index
+  %k_local2 = index.add %k_local0, %c16 : index
+  %k_local3 = index.add %k_local0, %c24 : index
+  %x0, %x1, %x2, %x3 = func.call @ggml_hrx_mm_wmma_input32(%input, %x_span, %col_base, %col_valid, %k, %k_size, %k_local0) : (buffer, index, index, i1, index, index, index) -> (vector<8xf16>, vector<8xf16>, vector<8xf16>, vector<8xf16>)
+  %x_view = buffer.view %x_stage[%c0_offset] : buffer -> view<256x72xf16>
+  vector.store %x0, %x_view[%col, %k_local0] : vector<8xf16>, view<256x72xf16>
+  vector.store %x1, %x_view[%col, %k_local1] : vector<8xf16>, view<256x72xf16>
+  vector.store %x2, %x_view[%col, %k_local2] : vector<8xf16>, view<256x72xf16>
+  vector.store %x3, %x_view[%col, %k_local3] : vector<8xf16>, view<256x72xf16>
+  func.return
+}

@@ -180,7 +180,8 @@ bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * nod
     const int64_t wide_min = ggml_hrx_env_i64("GGML_HRX_WMMA_WIDE_MIN", ctx->device->tune->mul_mat_wmma_wide_min_cols);
     const bool    wide     = wmma && x->ne[1] >= wide_min;
     desc.file   = wmma ? "matmul/mul_mat_wmma.loom" : "matmul/mul_mat.loom";
-    desc.symbol = wide ? "ggml_mul_mat_wmma128" : wmma ? "ggml_mul_mat_wmma" : vec_xs ? "ggml_mul_mat_vec_xs" : vec ? "ggml_mul_mat_vec" : "ggml_mul_mat_tiled";
+    const bool c256 = wide && ggml_hrx_env_i64("GGML_HRX_WMMA_C256", ctx->device->tune->mul_mat_wmma_c256) != 0 && x->ne[1] >= 256;
+    desc.symbol = c256 ? "ggml_mul_mat_wmma256c" : wide ? "ggml_mul_mat_wmma128" : wmma ? "ggml_mul_mat_wmma" : vec_xs ? "ggml_mul_mat_vec_xs" : vec ? "ggml_mul_mat_vec" : "ggml_mul_mat_tiled";
     desc.libs   = { "motifs/common.loom", "motifs/float.loom", "motifs/iq3_s.loom", "motifs/iq4.loom", "motifs/kq.loom", "motifs/q3_k.loom",
                     "motifs/q4_0.loom", "motifs/q6_k.loom", "motifs/q8_0.loom", "matmul/lib/mm_core.loom", "matmul/lib/mm_vec.loom" };
     if (wmma) {
