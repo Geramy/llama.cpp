@@ -85,33 +85,27 @@ func.def inline @ggml_hrx_mm_wmma_stage_weights64(%wtype: index, %weight: buffer
 }
 
 // The input is F16 with rows of K values (x_f16.loom). K is a multiple of 32.
+// The load has no branch: a value out of range reads element 0 and the result is replaced by zero.
 func.def inline @ggml_hrx_mm_wmma_input8(%input: buffer, %x_span: index, %col_base: index, %col_valid: i1, %k: index, %k_size: index) -> (vector<8xf16>) {
+  %c0 = index.constant 0 : index
   %c7 = index.constant 7 : index
   %c0_offset = index.constant 0 : offset
   %zero8 = vector.splatf 0.0 : vector<8xf16>
   %input_view = buffer.view %input[%c0_offset] : buffer -> view<[%x_span]xf16>
-  %values = scf.if %col_valid -> (vector<8xf16>) {
-    %k_in = index.cmp ult, %k, %k_size : index
-    %k_values = scf.if %k_in -> (vector<8xf16>) {
-      %index0 = index.add %col_base, %k : index
-      %index = index.assume %index0 [range(%index0, 0, 2147483646)] : index
-      %last0 = index.add %index, %c7 : index
-      %last = index.assume %last0 [range(%last0, 0, 2147483646)] : index
-      %in_span = index.cmp ult, %last, %x_span : index
-      %loaded = scf.if %in_span -> (vector<8xf16>) {
-        %v = vector.load %input_view[%index] : view<[%x_span]xf16> -> vector<8xf16>
-        scf.yield %v : vector<8xf16>
-      } else {
-        scf.yield %zero8 : vector<8xf16>
-      }
-      scf.yield %loaded : vector<8xf16>
-    } else {
-      scf.yield %zero8 : vector<8xf16>
-    }
-    scf.yield %k_values : vector<8xf16>
-  } else {
-    scf.yield %zero8 : vector<8xf16>
-  }
+  %k_in = index.cmp ult, %k, %k_size : index
+  %index0 = index.add %col_base, %k : index
+  %index = index.assume %index0 [range(%index0, 0, 2147483646)] : index
+  %last0 = index.add %index, %c7 : index
+  %last = index.assume %last0 [range(%last0, 0, 2147483646)] : index
+  %in_span = index.cmp ult, %last, %x_span : index
+  %ok0 = scalar.andi %col_valid, %k_in : i1
+  %ok = scalar.andi %ok0, %in_span : i1
+  %safe = scf.select %ok, %index, %c0 : index
+  %lim = index.sub %x_span, %c7 : index
+  %safe_b, %lim_b = index.assume %safe, %lim [ge(%safe, 0), lt(%safe, %lim)] : index, index
+  %loaded = vector.load %input_view[%safe_b] : view<[%x_span]xf16> -> vector<8xf16>
+  %mask = vector.splat %ok : vector<8xi1>
+  %values = vector.select %mask, %loaded, %zero8 : vector<8xf16>
   func.return %values : vector<8xf16>
 }
 

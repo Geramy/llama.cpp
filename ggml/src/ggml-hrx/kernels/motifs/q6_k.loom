@@ -234,6 +234,12 @@ template.def<@ggml.weight.offsets16> device @ggml_q6_k_offsets16(%wtype: index, 
   template.return %o0, %o1, %o2, %o3 : index, index, index, index
 }
 
+func.decl @ggml_hrx_ld_halves2(%weight: buffer, %span: index, %index: index, %ok: i1) -> (vector<2xi16>)
+
+func.decl @ggml_hrx_ld_halves4(%weight: buffer, %span: index, %index: index, %ok: i1) -> (vector<4xi16>)
+
+func.decl @ggml_hrx_ld_half(%weight: buffer, %span: index, %index: index, %ok: i1) -> (i16)
+
 template.decl @ggml.weight.wmma16(%wtype: index, %weight: buffer, %lut: buffer, %w_span: index, %row_base: index, %row_valid: i1, %k: index, %k_size: index, %part: index) -> (vector<8xf16>, vector<8xf16>)
 
 template.def<@ggml.weight.wmma16> device @ggml_q6_k_wmma16(%wtype: index, %weight: buffer, %lut: buffer, %w_span: index, %row_base: index, %row_valid: i1, %k: index, %k_size: index, %part: index) -> (vector<8xf16>, vector<8xf16>) where [eq(%wtype, 6)] {
@@ -281,22 +287,13 @@ template.def<@ggml.weight.wmma16> device @ggml_q6_k_wmma16(%wtype: index, %weigh
   %sc_local = index.add %sc_local0, %c96 : index
   %sc_index = index.add %block_base, %sc_local : index
   %d_index = index.add %block_base, %c104 : index
-  %ql_low, %ql_high, %qh, %sc, %d_bits = scf.if %row_valid -> (vector<4xi16>, vector<4xi16>, vector<4xi16>, vector<2xi16>, i16) {
-    %in_span = index.cmp ult, %d_index, %w_span : index
-    %l_low, %l_high, %l_qh, %l_sc, %l_d = scf.if %in_span -> (vector<4xi16>, vector<4xi16>, vector<4xi16>, vector<2xi16>, i16) {
-      %v_low = vector.load %halves[%ql_low_index] : view<[%w_span]xi16> -> vector<4xi16>
-      %v_high = vector.load %halves[%ql_high_index] : view<[%w_span]xi16> -> vector<4xi16>
-      %v_qh = vector.load %halves[%qh_index] : view<[%w_span]xi16> -> vector<4xi16>
-      %v_sc = vector.load %halves[%sc_index] : view<[%w_span]xi16> -> vector<2xi16>
-      %v_d = view.load %halves[%d_index] : view<[%w_span]xi16> -> i16
-      scf.yield %v_low, %v_high, %v_qh, %v_sc, %v_d : vector<4xi16>, vector<4xi16>, vector<4xi16>, vector<2xi16>, i16
-    } else {
-      scf.yield %zero4, %zero4, %zero4, %zero2, %c0_i16 : vector<4xi16>, vector<4xi16>, vector<4xi16>, vector<2xi16>, i16
-    }
-    scf.yield %l_low, %l_high, %l_qh, %l_sc, %l_d : vector<4xi16>, vector<4xi16>, vector<4xi16>, vector<2xi16>, i16
-  } else {
-    scf.yield %zero4, %zero4, %zero4, %zero2, %c0_i16 : vector<4xi16>, vector<4xi16>, vector<4xi16>, vector<2xi16>, i16
-  }
+  %in_span = index.cmp ult, %d_index, %w_span : index
+  %ok = scalar.andi %row_valid, %in_span : i1
+  %ql_low = func.call @ggml_hrx_ld_halves4(%weight, %w_span, %ql_low_index, %ok) : (buffer, index, index, i1) -> (vector<4xi16>)
+  %ql_high = func.call @ggml_hrx_ld_halves4(%weight, %w_span, %ql_high_index, %ok) : (buffer, index, index, i1) -> (vector<4xi16>)
+  %qh = func.call @ggml_hrx_ld_halves4(%weight, %w_span, %qh_index, %ok) : (buffer, index, index, i1) -> (vector<4xi16>)
+  %sc = func.call @ggml_hrx_ld_halves2(%weight, %w_span, %sc_index, %ok) : (buffer, index, index, i1) -> (vector<2xi16>)
+  %d_bits = func.call @ggml_hrx_ld_half(%weight, %w_span, %d_index, %ok) : (buffer, index, index, i1) -> (i16)
   %ql_shift_index = index.mul %q0, %c2 : index
   %ql_shift_i32 = index.cast %ql_shift_index : index to i32
   %ql_shift = vector.splat %ql_shift_i32 : vector<2xi32>

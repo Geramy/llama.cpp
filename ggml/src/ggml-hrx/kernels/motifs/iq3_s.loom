@@ -476,16 +476,18 @@ func.def inline @ggml_iq3_s_block8(%weight: buffer, %lut: buffer, %w_span: index
   %block_end = index.add %base, %c_units : index
   %in_span = index.cmp ule, %block_end, %w_span : index
   %ok = scalar.andi %valid, %in_span : i1
-  %result = scf.if %ok -> (vector<8xf16>) {
-    %blk_byte = index.scale %base, %b2 : index, offset -> offset
-    %j1 = index.add %j, %c4 : index
-    %a = func.call @ggml_iq3_s_values4_at_lut(%weight, %lut, %blk_byte, %j) : (buffer, buffer, offset, index) -> (vector<4xf32>)
-    %b = func.call @ggml_iq3_s_values4_at_lut(%weight, %lut, %blk_byte, %j1) : (buffer, buffer, offset, index) -> (vector<4xf32>)
-    %packed = func.call @ggml_hrx_pack8_f16(%a, %b) : (vector<4xf32>, vector<4xf32>) -> (vector<8xf16>)
-    scf.yield %packed : vector<8xf16>
-  } else {
-    scf.yield %zero8 : vector<8xf16>
-  }
+  %c0 = index.constant 0 : index
+  %c54 = index.constant 54 : index
+  %safe0 = scf.select %ok, %base, %c0 : index
+  %limit0 = index.sub %w_span, %c54 : index
+  %safe, %limit = index.assume %safe0, %limit0 [lt(%safe0, %limit0)] : index, index
+  %blk_byte = index.scale %safe, %b2 : index, offset -> offset
+  %j1 = index.add %j, %c4 : index
+  %a = func.call @ggml_iq3_s_values4_at_lut(%weight, %lut, %blk_byte, %j) : (buffer, buffer, offset, index) -> (vector<4xf32>)
+  %b = func.call @ggml_iq3_s_values4_at_lut(%weight, %lut, %blk_byte, %j1) : (buffer, buffer, offset, index) -> (vector<4xf32>)
+  %packed = func.call @ggml_hrx_pack8_f16(%a, %b) : (vector<4xf32>, vector<4xf32>) -> (vector<8xf16>)
+  %mask = vector.splat %ok : vector<8xi1>
+  %result = vector.select %mask, %packed, %zero8 : vector<8xf16>
   func.return %result : vector<8xf16>
 }
 

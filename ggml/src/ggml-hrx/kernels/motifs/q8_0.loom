@@ -264,22 +264,17 @@ func.def inline @ggml_q8_0_block8(%weight: buffer, %w_span: index, %block_base0:
   %q_local = index.add %part_halves, %c1 : index
   %q_index = index.add %block_base, %q_local : index
   %block_last = index.add %block_base, %c16 : index
-  %q, %d_bits = scf.if %valid -> (vector<4xi16>, i16) {
-    %in_span = index.cmp ult, %block_last, %w_span : index
-    %l_q, %l_d = scf.if %in_span -> (vector<4xi16>, i16) {
-      %v_d = view.load %halves[%block_base] : view<[%w_span]xi16> -> i16
-      %v_q = vector.load %halves[%q_index] : view<[%w_span]xi16> -> vector<4xi16>
-      scf.yield %v_q, %v_d : vector<4xi16>, i16
-    } else {
-      scf.yield %zero4, %c0_i16 : vector<4xi16>, i16
-    }
-    scf.yield %l_q, %l_d : vector<4xi16>, i16
-  } else {
-    scf.yield %zero4, %c0_i16 : vector<4xi16>, i16
-  }
+  %in_span = index.cmp ult, %block_last, %w_span : index
+  %ok = scalar.andi %valid, %in_span : i1
+  %d_bits = func.call @ggml_hrx_ld_half(%weight, %w_span, %block_base, %ok) : (buffer, index, index, i1) -> (i16)
+  %q = func.call @ggml_hrx_ld_halves4(%weight, %w_span, %q_index, %ok) : (buffer, index, index, i1) -> (vector<4xi16>)
   %values = template.apply<@ggml.q8_0.decode8_f16>(%q, %d_bits) : (vector<4xi16>, i16) -> (vector<8xf16>)
   func.return %values : vector<8xf16>
 }
+
+func.decl @ggml_hrx_ld_halves4(%weight: buffer, %span: index, %index: index, %ok: i1) -> (vector<4xi16>)
+
+func.decl @ggml_hrx_ld_half(%weight: buffer, %span: index, %index: index, %ok: i1) -> (i16)
 
 template.decl @ggml.weight.wmma16(%wtype: index, %weight: buffer, %lut: buffer, %w_span: index, %row_base: index, %row_valid: i1, %k: index, %k_size: index, %part: index) -> (vector<8xf16>, vector<8xf16>)
 
