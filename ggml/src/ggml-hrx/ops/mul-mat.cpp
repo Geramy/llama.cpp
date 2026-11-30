@@ -170,6 +170,65 @@ bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * nod
 
     const int64_t n_batch = x->ne[2] * x->ne[3];
 
+    // Q4_K with 3 to 8 columns: the activations go to int8 blocks and the kernel uses integer dot products.
+    if (w->type == GGML_TYPE_Q4_K && x->ne[1] >= 3 && x->ne[1] <= 8 && x->ne[1] <= mv.max_cols && xs[0] == 1 && !k_tail &&
+        ggml_hrx_env_i64("GGML_HRX_XK8", 1) != 0) {
+        const int64_t n_sb = w->ne[0] / 256;
+        int64_t       slots = 0;
+        for (int64_t s = std::min<int64_t>(n_sb, ggml_hrx_env_i64("GGML_HRX_XK8_SLOTS", 32)); s >= 4; --s) {
+            if (n_sb % s == 0) {
+                slots = s;
+                break;
+            }
+        }
+        const int64_t rows_q = x->ne[1] * n_batch;
+        const int64_t nb     = w->ne[0] / 32;
+        const int64_t rows   = std::min<int64_t>(ggml_hrx_env_i64("GGML_HRX_XK8_ROWS", 16), 12288 / (x->ne[1] * n_sb));
+        if (slots > 0 && rows >= 1 && rows_q * w->ne[0] + 8 * rows_q * nb < INT_MAX) {
+            const ggml_tensor * q8 = ggml_hrx_scratch(ctx, (size_t) (rows_q * w->ne[0] + 8 * rows_q * nb));
+            if (q8 == nullptr) {
+                return false;
+            }
+            ggml_hrx_kernel_desc qdesc;
+            qdesc.file   = "matmul/q8_act.loom";
+            qdesc.symbol = "ggml_q8_act_quantize";
+            qdesc.config.push_back(ggml_hrx_elementwise_wg_config(ctx->device));
+            ggml_hrx_kernel * qkernel = ggml_hrx_get_kernel(ctx->device, qdesc);
+            const int64_t     n_thr   = rows_q * nb * 4;
+            if (!ggml_hrx_dispatch(ctx, qkernel, { n_thr },
+                    { n_thr, w->ne[0], x->ne[1], x->ne[2], xs[1], xs[2], xs[3], (int64_t) (ggml_nbytes(x) / sizeof(float)), rows_q },
+                    { x, q8 })) {
+                return false;
+            }
+            if (ggml_hrx_env_i64("GGML_HRX_XK8_DBG", 0) == 1) {
+                return true;
+            }
+            ggml_hrx_kernel_desc xdesc;
+            xdesc.file   = "matmul/mul_mat_xk8.loom";
+            xdesc.symbol = "ggml_mul_mat_xk8_q4_k";
+            xdesc.libs   = { "motifs/common.loom", "motifs/float.loom", "motifs/iq3_s.loom", "motifs/iq4.loom", "motifs/kq.loom",
+                             "motifs/q3_k.loom", "motifs/q4_0.loom", "motifs/q6_k.loom", "motifs/q8_0.loom",
+                             "matmul/lib/mm_core.loom", "matmul/lib/mm_vec.loom" };
+            xdesc.config = {
+                { "ggml.mul_mat.xk_cols", std::to_string(x->ne[1]) },
+                { "ggml.mul_mat.xk_slots", std::to_string(slots) },
+                { "ggml.mul_mat.xk_chunks", std::to_string(n_sb / slots) },
+                { "ggml.mul_mat.xk_rows", std::to_string(rows) },
+                { "ggml.mul_mat.xk_depth", std::to_string(ctx->device->tune->mul_mat_xk.depth) },
+                { "ggml.mul_mat.xk_stage", std::to_string(rows * x->ne[1] * n_sb) },
+            };
+            ggml_hrx_kernel * xkernel = ggml_hrx_get_kernel(ctx->device, xdesc);
+            return ggml_hrx_dispatch(ctx, xkernel, { w->ne[1], n_batch },
+                {
+                    w->ne[0], w->ne[1], x->ne[1], x->ne[2], x->ne[2] / w->ne[2], x->ne[3] / w->ne[3],
+                    ws[1], ws[2], ws[3], ggml_hrx_mul_mat_weight_span(w),
+                    0, 0, 0, 0, rows_q,
+                    ds[1], ds[2], ds[3], (int64_t) (ggml_nbytes(node) / sizeof(float)),
+                },
+                { w, q8, node });
+        }
+    }
+
     // For 2 to 8 columns the xk kernel keeps the activations of a K chunk in registers.
     // K is split into Q chunks of S superblocks. A workgroup has 16 lanes for each superblock of a chunk.
     const ggml_hrx_mul_mat_xk_tune & xk = ctx->device->tune->mul_mat_xk;
