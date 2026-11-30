@@ -1,7 +1,7 @@
 // Weights and activations are rounded to f16. The sums are in f32.
 // Each stage row has 8 pad halves. The pad prevents LDS bank conflicts.
 
-template.decl @ggml.weight.wmma16(%wtype: index, %weight: buffer, %w_span: index, %row_base: index, %row_valid: i1, %k: index, %k_size: index, %part: index) -> (vector<8xf16>, vector<8xf16>)
+template.decl @ggml.weight.wmma16(%wtype: index, %weight: buffer, %lut: buffer, %w_span: index, %row_base: index, %row_valid: i1, %k: index, %k_size: index, %part: index) -> (vector<8xf16>, vector<8xf16>)
 
 func.decl @ggml_hrx_mm_store_row(%dst: buffer, %d_span: index, %d_col_base: index, %row: index, %n_rows: index, %value: f32)
 
@@ -58,7 +58,7 @@ func.def inline @ggml_hrx_mm_wmma_store(%dst: buffer, %d_span: index, %d_base: i
   func.return
 }
 
-func.def inline @ggml_hrx_mm_wmma_stage_weights64(%wtype: index, %weight: buffer, %w_span: index, %row_base: index, %row_valid: i1, %k: index, %k_size: index, %w_stage: buffer) {
+func.def inline @ggml_hrx_mm_wmma_stage_weights64(%wtype: index, %weight: buffer, %lut: buffer, %w_span: index, %row_base: index, %row_valid: i1, %k: index, %k_size: index, %w_stage: buffer) {
   %t0 = kernel.workitem.id<x> : index
   %t = index.assume %t0 [range(%t0, 0, 255)] : index
   %c1 = index.constant 1 : index
@@ -74,8 +74,8 @@ func.def inline @ggml_hrx_mm_wmma_stage_weights64(%wtype: index, %weight: buffer
   %k_local0_high = index.add %k_local0, %c32 : index
   %k_local1 = index.mul %part1, %c8 : index
   %k_local1_high = index.add %k_local1, %c32 : index
-  %w0_low, %w0_high = template.apply<@ggml.weight.wmma16>(%wtype, %weight, %w_span, %row_base, %row_valid, %k, %k_size, %part0) : (index, buffer, index, index, i1, index, index, index) -> (vector<8xf16>, vector<8xf16>)
-  %w1_low, %w1_high = template.apply<@ggml.weight.wmma16>(%wtype, %weight, %w_span, %row_base, %row_valid, %k, %k_size, %part1) : (index, buffer, index, index, i1, index, index, index) -> (vector<8xf16>, vector<8xf16>)
+  %w0_low, %w0_high = template.apply<@ggml.weight.wmma16>(%wtype, %weight, %lut, %w_span, %row_base, %row_valid, %k, %k_size, %part0) : (index, buffer, buffer, index, index, i1, index, index, index) -> (vector<8xf16>, vector<8xf16>)
+  %w1_low, %w1_high = template.apply<@ggml.weight.wmma16>(%wtype, %weight, %lut, %w_span, %row_base, %row_valid, %k, %k_size, %part1) : (index, buffer, buffer, index, index, i1, index, index, index) -> (vector<8xf16>, vector<8xf16>)
   %w_view = buffer.view %w_stage[%c0_offset] : buffer -> view<128x72xf16>
   vector.store %w0_low, %w_view[%row, %k_local0] : vector<8xf16>, view<128x72xf16>
   vector.store %w0_high, %w_view[%row, %k_local0_high] : vector<8xf16>, view<128x72xf16>

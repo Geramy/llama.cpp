@@ -121,9 +121,9 @@ func.def inline @ggml_q6_k_s8_at(%word: i32, %index: i32) -> (f32) {
   func.return %result : f32
 }
 
-template.decl @ggml.weight.part16(%wtype: index, %weight: buffer, %sb_byte: offset, %part: index) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, index, index, index, index)
+template.decl @ggml.weight.part16(%wtype: index, %weight: buffer, %lut: buffer, %sb_byte: offset, %part: index) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, index, index, index, index)
 
-template.def<@ggml.weight.part16> device @ggml_q6_k_part16(%wtype: index, %weight: buffer, %sb_byte: offset, %part: index) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, index, index, index, index) where [eq(%wtype, 6)] {
+template.def<@ggml.weight.part16> device @ggml_q6_k_part16(%wtype: index, %weight: buffer, %lut: buffer, %sb_byte: offset, %part: index) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, index, index, index, index) where [eq(%wtype, 6)] {
   %c0 = index.constant 0 : index
   %c2 = index.constant 2 : index
   %c4 = index.constant 4 : index
@@ -234,9 +234,9 @@ template.def<@ggml.weight.offsets16> device @ggml_q6_k_offsets16(%wtype: index, 
   template.return %o0, %o1, %o2, %o3 : index, index, index, index
 }
 
-template.decl @ggml.weight.wmma16(%wtype: index, %weight: buffer, %w_span: index, %row_base: index, %row_valid: i1, %k: index, %k_size: index, %part: index) -> (vector<8xf16>, vector<8xf16>)
+template.decl @ggml.weight.wmma16(%wtype: index, %weight: buffer, %lut: buffer, %w_span: index, %row_base: index, %row_valid: i1, %k: index, %k_size: index, %part: index) -> (vector<8xf16>, vector<8xf16>)
 
-template.def<@ggml.weight.wmma16> device @ggml_q6_k_wmma16(%wtype: index, %weight: buffer, %w_span: index, %row_base: index, %row_valid: i1, %k: index, %k_size: index, %part: index) -> (vector<8xf16>, vector<8xf16>) where [eq(%wtype, 6)] {
+template.def<@ggml.weight.wmma16> device @ggml_q6_k_wmma16(%wtype: index, %weight: buffer, %lut: buffer, %w_span: index, %row_base: index, %row_valid: i1, %k: index, %k_size: index, %part: index) -> (vector<8xf16>, vector<8xf16>) where [eq(%wtype, 6)] {
   %c0 = index.constant 0 : index
   %c2 = index.constant 2 : index
   %c4 = index.constant 4 : index

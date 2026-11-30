@@ -9,9 +9,13 @@ template.decl @ggml.mma.k64_2x2(%x_stage: buffer, %w_stage: buffer, %col0: index
 
 template.decl @ggml.mma.zero_acc() -> (vector<8xf32>)
 
-func.decl @ggml_hrx_mm_wmma_stage_weights64(%wtype: index, %weight: buffer, %w_span: index, %row_base: index, %row_valid: i1, %k: index, %k_size: index, %w_stage: buffer)
+func.decl @ggml_hrx_mm_wmma_stage_weights64(%wtype: index, %weight: buffer, %lut: buffer, %w_span: index, %row_base: index, %row_valid: i1, %k: index, %k_size: index, %w_stage: buffer)
 
 func.decl @ggml_hrx_mm_wmma_stage_input64(%input: buffer, %x_span: index, %col_base: index, %col_valid: i1, %k: index, %k_size: index, %x_stage: buffer)
+
+func.decl @ggml_iq3s_lut_init(%lut: buffer, %t: index, %wg_size: index, %n: index)
+
+func.decl @ggml_iq3s_lut_init256(%lut: buffer, %t: index)
 
 func.decl @ggml_hrx_mm_wmma_store(%dst: buffer, %d_span: index, %d_base: index, %d_s1: index, %col0: index, %n_cols: index, %row0: index, %n_rows: index, %acc: vector<8xf32>)
 
@@ -67,6 +71,16 @@ kernel.def target(@ggml_wave32) export("ggml_mul_mat_wmma") @ggml_mul_mat_wmma(%
   %weight_noalias, %input_noalias, %dst_noalias = buffer.assume.noalias %weight, %input, %dst : buffer, buffer, buffer
   %w_stage = buffer.alloca<workgroup> align(16) %w_stage_bytes : buffer
   %x_stage = buffer.alloca<workgroup> align(16) %x_stage_bytes : buffer
+  %lut_wg = index.constant 256 : index
+  %lut_bytes = index.constant 2048 : offset
+  %lut = buffer.alloca<workgroup> align(16) %lut_bytes : buffer
+  %lut_c11 = index.constant 11 : index
+  %lut_c512 = index.constant 512 : index
+  %lut_is = index.cmp eq, %wtype, %lut_c11 : index
+  scf.if %lut_is {
+    func.call @ggml_iq3s_lut_init256(%lut, %t) : (buffer, index)
+  }
+  kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
 
   %i12 = index.rem %batch, %ne12 : index
   %i13 = index.div %batch, %ne12 : index
@@ -103,7 +117,7 @@ kernel.def target(@ggml_wave32) export("ggml_mul_mat_wmma") @ggml_mul_mat_wmma(%
 
   %init = template.apply<@ggml.mma.zero_acc>() : () -> (vector<8xf32>)
   %acc00, %acc01, %acc10, %acc11 = scf.for %k0 = [%c0 to %k_size step %c64](%a00 = %init : vector<8xf32>, %a01 = %init : vector<8xf32>, %a10 = %init : vector<8xf32>, %a11 = %init : vector<8xf32>) -> (vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>) {
-    func.call @ggml_hrx_mm_wmma_stage_weights64(%wtype, %weight_noalias, %w_span, %w_base, %w_valid, %k0, %k_size, %w_stage) : (index, buffer, index, index, i1, index, index, buffer)
+    func.call @ggml_hrx_mm_wmma_stage_weights64(%wtype, %weight_noalias, %lut, %w_span, %w_base, %w_valid, %k0, %k_size, %w_stage) : (index, buffer, buffer, index, index, i1, index, index, buffer)
     func.call @ggml_hrx_mm_wmma_stage_input64(%input_noalias, %x_span, %x_base, %x_valid, %k0, %k_size, %x_stage) : (buffer, index, index, i1, index, index, buffer)
     kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
     %n00, %n01, %n10, %n11 = template.apply<@ggml.mma.k64_2x2>(%x_stage, %w_stage, %sub_col0, %sub_row0, %a00, %a01, %a10, %a11) : (buffer, buffer, index, index, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>) -> (vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>)

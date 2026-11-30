@@ -23,9 +23,13 @@ target.decl @ggml_wave64
 target.decl @ggml_wave32
 
 // @ggml.weight.offsets16 gives the same offsets as @ggml.weight.part16.
+func.decl @ggml_iq3s_lut_init(%lut: buffer, %t: index, %wg_size: index, %n: index)
+
+func.decl @ggml_iq3s_lut_init256(%lut: buffer, %t: index)
+
 template.decl @ggml.weight.offsets16(%wtype: index, %part: index) -> (index, index, index, index)
 
-template.decl @ggml.weight.part16(%wtype: index, %weight: buffer, %sb_byte: offset, %part: index) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, index, index, index, index)
+template.decl @ggml.weight.part16(%wtype: index, %weight: buffer, %lut: buffer, %sb_byte: offset, %part: index) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, index, index, index, index)
 
 template.decl @ggml.weight.superblock(%wtype: index) -> (offset, offset, index)
 
@@ -124,6 +128,14 @@ kernel.def target(@ggml_wave32) export("ggml_mul_mat_vec") @ggml_mul_mat_vec(%n_
   %row = index.add %row_base, %wave : index
   %row_in = index.cmp ult, %row, %n_rows : index
   %weight_noalias, %input_noalias, %dst_noalias = buffer.assume.noalias %weight, %input, %dst : buffer, buffer, buffer
+  %lut_bytes = index.constant 2048 : offset
+  %lut = buffer.alloca<workgroup> align(16) %lut_bytes : buffer
+  %lut_c11 = index.constant 11 : index
+  %lut_c512 = index.constant 512 : index
+  %lut_is = index.cmp eq, %wtype, %lut_c11 : index
+  %lut_n = scf.select %lut_is, %lut_c512, %c0 : index
+  func.call @ggml_iq3s_lut_init(%lut, %t, %wg_size, %lut_n) : (buffer, index, index, index)
+  kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
   %unit_bytes, %sb_bytes, %sb_units = template.apply<@ggml.weight.superblock>(%wtype) : (index) -> (offset, offset, index)
   %n_sb = index.div %k_size, %c256 : index
   %n_sb_round = index.add %n_sb, %c1 : index
@@ -159,7 +171,7 @@ kernel.def target(@ggml_wave32) export("ggml_mul_mat_vec") @ggml_mul_mat_vec(%n_
           %sb = scf.select %sb_in, %sb_raw, %last_sb : index
           %sb_offset = index.scale %sb, %sb_bytes : index, offset -> offset
           %sb_byte = index.add %w_row_byte, %sb_offset : offset
-          %d0, %d1, %d2, %d3, %o0, %o1, %o2, %o3 = template.apply<@ggml.weight.part16>(%wtype, %weight_noalias, %sb_byte, %part) : (index, buffer, offset, index) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, index, index, index, index)
+          %d0, %d1, %d2, %d3, %o0, %o1, %o2, %o3 = template.apply<@ggml.weight.part16>(%wtype, %weight_noalias, %lut, %sb_byte, %part) : (index, buffer, buffer, offset, index) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, index, index, index, index)
           %w0 = scf.select %sb_in, %d0, %zero4 : vector<4xf32>
           %w1 = scf.select %sb_in, %d1, %zero4 : vector<4xf32>
           %w2 = scf.select %sb_in, %d2, %zero4 : vector<4xf32>
@@ -336,6 +348,16 @@ kernel.def target(@ggml_wave32) export("ggml_mul_mat_vec_xs") @ggml_mul_mat_vec_
   %batch = kernel.workgroup.id<z> : index
   %weight_noalias, %input_noalias, %dst_noalias = buffer.assume.noalias %weight, %input, %dst : buffer, buffer, buffer
   %stage = buffer.alloca<workgroup> align(16) %stage_bytes : buffer
+  %lut_wg = index.constant 256 : index
+  %lut_bytes = index.constant 2048 : offset
+  %lut = buffer.alloca<workgroup> align(16) %lut_bytes : buffer
+  %lut_c11 = index.constant 11 : index
+  %lut_c512 = index.constant 512 : index
+  %lut_is = index.cmp eq, %wtype, %lut_c11 : index
+  scf.if %lut_is {
+    func.call @ggml_iq3s_lut_init256(%lut, %t) : (buffer, index)
+  }
+  kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
   %stage_view = buffer.view %stage[%b0] : buffer -> view<4096xf32>
   %unit_bytes, %sb_bytes, %sb_units = template.apply<@ggml.weight.superblock>(%wtype) : (index) -> (offset, offset, index)
   %n_sb, %rows_par, %n_pass, %n_wg = func.call @ggml_hrx_mv_xs_plan(%n_rows, %k_size) : (index, index) -> (index, index, index, index)
@@ -416,7 +438,7 @@ kernel.def target(@ggml_wave32) export("ggml_mul_mat_vec_xs") @ggml_mul_mat_vec_
       %w_row_byte = index.scale %w_row, %unit_bytes : index, offset -> offset
       %sb_byte = index.add %w_sb_byte, %w_row_byte : offset
       %d0, %d1, %d2, %d3 = scf.if %lane_ok -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>) {
-        %e0, %e1, %e2, %e3, %q0, %q1, %q2, %q3 = template.apply<@ggml.weight.part16>(%wtype, %weight_noalias, %sb_byte, %part) : (index, buffer, offset, index) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, index, index, index, index)
+        %e0, %e1, %e2, %e3, %q0, %q1, %q2, %q3 = template.apply<@ggml.weight.part16>(%wtype, %weight_noalias, %lut, %sb_byte, %part) : (index, buffer, buffer, offset, index) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, index, index, index, index)
         scf.yield %e0, %e1, %e2, %e3 : vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>
       } else {
         scf.yield %zero4, %zero4, %zero4, %zero4 : vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>

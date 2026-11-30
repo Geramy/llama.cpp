@@ -38,9 +38,9 @@ func.def inline @ggml_float_offsets16(%part: index) -> (index, index, index, ind
   func.return %o0, %o1, %o2, %o3 : index, index, index, index
 }
 
-template.decl @ggml.weight.part16(%wtype: index, %weight: buffer, %sb_byte: offset, %part: index) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, index, index, index, index)
+template.decl @ggml.weight.part16(%wtype: index, %weight: buffer, %lut: buffer, %sb_byte: offset, %part: index) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, index, index, index, index)
 
-template.def<@ggml.weight.part16> device @ggml_f32_part16(%wtype: index, %weight: buffer, %sb_byte: offset, %part: index) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, index, index, index, index) where [eq(%wtype, 0)] {
+template.def<@ggml.weight.part16> device @ggml_f32_part16(%wtype: index, %weight: buffer, %lut: buffer, %sb_byte: offset, %part: index) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, index, index, index, index) where [eq(%wtype, 0)] {
   %o0, %o1, %o2, %o3 = func.call @ggml_float_offsets16(%part) : (index) -> (index, index, index, index)
   %f_view = buffer.view %weight[%sb_byte] : buffer -> view<256xf32>
   %w0 = vector.load %f_view[%o0] : view<256xf32> -> vector<4xf32>
@@ -50,7 +50,7 @@ template.def<@ggml.weight.part16> device @ggml_f32_part16(%wtype: index, %weight
   template.return %w0, %w1, %w2, %w3, %o0, %o1, %o2, %o3 : vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, index, index, index, index
 }
 
-template.def<@ggml.weight.part16> device @ggml_f16_part16(%wtype: index, %weight: buffer, %sb_byte: offset, %part: index) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, index, index, index, index) where [eq(%wtype, 1)] {
+template.def<@ggml.weight.part16> device @ggml_f16_part16(%wtype: index, %weight: buffer, %lut: buffer, %sb_byte: offset, %part: index) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, index, index, index, index) where [eq(%wtype, 1)] {
   %o0, %o1, %o2, %o3 = func.call @ggml_float_offsets16(%part) : (index) -> (index, index, index, index)
   %h_view = buffer.view %weight[%sb_byte] : buffer -> view<256xf16>
   %h0 = vector.load %h_view[%o0] : view<256xf16> -> vector<4xf16>
@@ -64,7 +64,7 @@ template.def<@ggml.weight.part16> device @ggml_f16_part16(%wtype: index, %weight
   template.return %w0, %w1, %w2, %w3, %o0, %o1, %o2, %o3 : vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, index, index, index, index
 }
 
-template.def<@ggml.weight.part16> device @ggml_bf16_part16(%wtype: index, %weight: buffer, %sb_byte: offset, %part: index) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, index, index, index, index) where [eq(%wtype, 3)] {
+template.def<@ggml.weight.part16> device @ggml_bf16_part16(%wtype: index, %weight: buffer, %lut: buffer, %sb_byte: offset, %part: index) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, index, index, index, index) where [eq(%wtype, 3)] {
   %o0, %o1, %o2, %o3 = func.call @ggml_float_offsets16(%part) : (index) -> (index, index, index, index)
   %bf_view = buffer.view %weight[%sb_byte] : buffer -> view<256xi16>
   %sixteen = vector.splati 16 : vector<4xi32>
@@ -134,9 +134,9 @@ func.def inline @ggml_f16_wmma8(%weight: buffer, %w_span: index, %row_base: inde
   func.return %values : vector<8xf16>
 }
 
-template.decl @ggml.weight.wmma16(%wtype: index, %weight: buffer, %w_span: index, %row_base: index, %row_valid: i1, %k: index, %k_size: index, %part: index) -> (vector<8xf16>, vector<8xf16>)
+template.decl @ggml.weight.wmma16(%wtype: index, %weight: buffer, %lut: buffer, %w_span: index, %row_base: index, %row_valid: i1, %k: index, %k_size: index, %part: index) -> (vector<8xf16>, vector<8xf16>)
 
-template.def<@ggml.weight.wmma16> device @ggml_f16_wmma16(%wtype: index, %weight: buffer, %w_span: index, %row_base: index, %row_valid: i1, %k: index, %k_size: index, %part: index) -> (vector<8xf16>, vector<8xf16>) where [eq(%wtype, 1)] {
+template.def<@ggml.weight.wmma16> device @ggml_f16_wmma16(%wtype: index, %weight: buffer, %lut: buffer, %w_span: index, %row_base: index, %row_valid: i1, %k: index, %k_size: index, %part: index) -> (vector<8xf16>, vector<8xf16>) where [eq(%wtype, 1)] {
   %c8 = index.constant 8 : index
   %c32 = index.constant 32 : index
   %k_part = index.mul %part, %c8 : index

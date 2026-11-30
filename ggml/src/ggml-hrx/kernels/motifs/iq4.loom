@@ -218,11 +218,11 @@ template.decl @ggml.weight.values4(%wtype: index, %weight: buffer, %w_span: inde
 
 template.decl @ggml.weight.superblock(%wtype: index) -> (offset, offset, index)
 
-template.decl @ggml.weight.part16(%wtype: index, %weight: buffer, %sb_byte: offset, %part: index) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, index, index, index, index)
+template.decl @ggml.weight.part16(%wtype: index, %weight: buffer, %lut: buffer, %sb_byte: offset, %part: index) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, index, index, index, index)
 
 template.decl @ggml.weight.offsets16(%wtype: index, %part: index) -> (index, index, index, index)
 
-template.decl @ggml.weight.wmma16(%wtype: index, %weight: buffer, %w_span: index, %row_base: index, %row_valid: i1, %k: index, %k_size: index, %part: index) -> (vector<8xf16>, vector<8xf16>)
+template.decl @ggml.weight.wmma16(%wtype: index, %weight: buffer, %lut: buffer, %w_span: index, %row_base: index, %row_valid: i1, %k: index, %k_size: index, %part: index) -> (vector<8xf16>, vector<8xf16>)
 
 template.def<@ggml.weight.block> device @ggml_iq4_xs_block_shape(%wtype: index) -> (index, index) where [eq(%wtype, 8)] {
   %values = index.constant 256 : index
@@ -255,7 +255,7 @@ template.def<@ggml.weight.superblock> device @ggml_iq4_xs_superblock(%wtype: ind
   template.return %unit, %sb, %units : offset, offset, index
 }
 
-template.def<@ggml.weight.part16> device @ggml_iq4_xs_part16(%wtype: index, %weight: buffer, %sb_byte: offset, %part: index) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, index, index, index, index) where [eq(%wtype, 8)] {
+template.def<@ggml.weight.part16> device @ggml_iq4_xs_part16(%wtype: index, %weight: buffer, %lut: buffer, %sb_byte: offset, %part: index) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, index, index, index, index) where [eq(%wtype, 8)] {
   %c4 = index.constant 4 : index
   %c_values = index.constant 256 : index
   %b_block = index.constant 136 : offset
@@ -304,7 +304,7 @@ func.def inline @ggml_iq4_xs_block8(%weight: buffer, %w_span: index, %block_base
 }
 
 // k is a multiple of 64. The second half of the 64 values can be past K.
-template.def<@ggml.weight.wmma16> device @ggml_iq4_xs_wmma16(%wtype: index, %weight: buffer, %w_span: index, %row_base: index, %row_valid: i1, %k: index, %k_size: index, %part: index) -> (vector<8xf16>, vector<8xf16>) where [eq(%wtype, 8)] {
+template.def<@ggml.weight.wmma16> device @ggml_iq4_xs_wmma16(%wtype: index, %weight: buffer, %lut: buffer, %w_span: index, %row_base: index, %row_valid: i1, %k: index, %k_size: index, %part: index) -> (vector<8xf16>, vector<8xf16>) where [eq(%wtype, 8)] {
   %c_units = index.constant 68 : index
   %c8 = index.constant 8 : index
   %c32 = index.constant 32 : index
@@ -360,7 +360,7 @@ template.def<@ggml.weight.superblock> device @ggml_iq4_nl_superblock(%wtype: ind
   template.return %unit, %sb, %units : offset, offset, index
 }
 
-template.def<@ggml.weight.part16> device @ggml_iq4_nl_part16(%wtype: index, %weight: buffer, %sb_byte: offset, %part: index) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, index, index, index, index) where [eq(%wtype, 9)] {
+template.def<@ggml.weight.part16> device @ggml_iq4_nl_part16(%wtype: index, %weight: buffer, %lut: buffer, %sb_byte: offset, %part: index) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, index, index, index, index) where [eq(%wtype, 9)] {
   %c4 = index.constant 4 : index
   %c_values = index.constant 32 : index
   %b_block = index.constant 18 : offset
@@ -409,7 +409,7 @@ func.def inline @ggml_iq4_nl_block8(%weight: buffer, %w_span: index, %block_base
 }
 
 // k is a multiple of 64. The second half of the 64 values can be past K.
-template.def<@ggml.weight.wmma16> device @ggml_iq4_nl_wmma16(%wtype: index, %weight: buffer, %w_span: index, %row_base: index, %row_valid: i1, %k: index, %k_size: index, %part: index) -> (vector<8xf16>, vector<8xf16>) where [eq(%wtype, 9)] {
+template.def<@ggml.weight.wmma16> device @ggml_iq4_nl_wmma16(%wtype: index, %weight: buffer, %lut: buffer, %w_span: index, %row_base: index, %row_valid: i1, %k: index, %k_size: index, %part: index) -> (vector<8xf16>, vector<8xf16>) where [eq(%wtype, 9)] {
   %c_units = index.constant 9 : index
   %c8 = index.constant 8 : index
   %c32 = index.constant 32 : index
