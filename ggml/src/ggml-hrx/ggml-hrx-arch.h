@@ -10,12 +10,14 @@ enum ggml_hrx_matrix_op {
     GGML_HRX_MATRIX_OP_WMMA_GFX12, // The operand layout is different from gfx11. The WMMA motifs have gfx12 providers.
 };
 
-// ggml_mul_mat_vec_xs.
+// ggml_mul_mat_vec and ggml_mul_mat_vec_xs.
 struct ggml_hrx_mul_mat_vec_tune {
-    int64_t max_cols;     // At most 8. More input columns use the tiled kernels.
-    int64_t xs_max_k;     // At most 4096. The vec_xs kernel keeps 16 superblocks of activations in registers.
+    int64_t max_cols;        // At most 8. More input columns use the tiled kernels.
+    int64_t rows;            // At most 32. Weight rows of a workgroup, one wave each.
+    int64_t read_ahead_cols; // The vec kernel reads ahead only for this many input columns or fewer.
+    int64_t xs_max_k;        // At most 4096. The vec_xs kernel keeps 16 superblocks of activations in registers.
     int64_t xs_wg_per_cu;
-    int64_t xs_depth;     // At most 4. Pipeline depth of the vec_xs row passes.
+    int64_t xs_depth;        // At most 4. Pipeline depth of the vec_xs row passes.
 };
 
 // Op dispatch values for one architecture.

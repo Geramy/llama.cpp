@@ -6,7 +6,8 @@
 static constexpr bool ggml_hrx_tune_valid(const ggml_hrx_tune & t) {
     for (int i = 0; i < GGML_TYPE_COUNT; ++i) {
         const ggml_hrx_mul_mat_vec_tune & mv = t.mul_mat_vec[i];
-        if (mv.max_cols < 1 || mv.max_cols > 8 || mv.xs_max_k < 256 || mv.xs_max_k > 4096 || mv.xs_wg_per_cu < 1 ||
+        if (mv.max_cols < 1 || mv.max_cols > 8 || mv.rows < 1 || mv.rows > 32 || mv.read_ahead_cols < 0 ||
+            mv.read_ahead_cols > 8 || mv.xs_max_k < 256 || mv.xs_max_k > 4096 || mv.xs_wg_per_cu < 1 ||
             mv.xs_depth < 1 || mv.xs_depth > 4) {
             return false;
         }
@@ -29,10 +30,12 @@ static constexpr ggml_hrx_tune ggml_hrx_tune_rdna3_5 = [] {
     t.mapped_readback    = false;
     for (int i = 0; i < GGML_TYPE_COUNT; ++i) {
         t.mul_mat_vec[i] = {
-            /* .max_cols     = */ 8,
-            /* .xs_max_k     = */ 4096,
-            /* .xs_wg_per_cu = */ 4,
-            /* .xs_depth     = */ 2,
+            /* .max_cols        = */ 8,
+            /* .rows            = */ 8,
+            /* .read_ahead_cols = */ 2,
+            /* .xs_max_k        = */ 4096,
+            /* .xs_wg_per_cu    = */ 4,
+            /* .xs_depth        = */ 2,
         };
     }
     t.elementwise_wg_size = 256;
