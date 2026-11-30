@@ -161,9 +161,9 @@ bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * nod
     // The vector kernels read K in 256-value superblocks with 4-wide activation loads.
     // The choice does not depend on the column count. Thus a column gets the same result for each batch size.
     const bool k_tail = w->ne[0] % 256 != 0;
-    // The vec_xs kernel reads a partial last superblock only for quantized weights.
+    // The vec_xs kernel reads a partial last superblock only for quantized weights. IQ4_NL does not build with it.
     const bool vec_xs = x->ne[1] <= mv.max_cols && w->ne[0] <= mv.xs_max_k && xs[0] == 1 &&
-                        (!k_tail || ggml_is_quantized(w->type));
+                        (!k_tail || (ggml_is_quantized(w->type) && w->type != GGML_TYPE_IQ4_NL));
     const bool vec    = !vec_xs && x->ne[1] <= mv.max_cols && !k_tail && xs[0] == 1;
     const bool wmma   = x->ne[1] > mv.max_cols && ggml_hrx_mul_mat_wmma_arch(ctx->device) &&
                         ggml_hrx_mul_mat_use_wmma(node, w, xs);

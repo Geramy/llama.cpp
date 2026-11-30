@@ -629,28 +629,69 @@ template.def<@ggml.weight.superblock> device @ggml_iq4_nl_superblock(%wtype: ind
   template.return %unit, %sb, %units : offset, offset, index
 }
 
+// Lane part handles block part / 2 of the superblock and the 8 code bytes (part % 2) * 8 of it.
+// The low nibbles are the values at 8h and 8h + 4. The high nibbles are the values at 8h + 16 and 8h + 20.
 template.def<@ggml.weight.part16> device @ggml_iq4_nl_part16(%wtype: index, %weight: buffer, %lut: buffer, %sb_byte: offset, %part: index) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, index, index, index, index) where [eq(%wtype, 9)] {
+  %c0 = index.constant 0 : index
+  %c2 = index.constant 2 : index
   %c4 = index.constant 4 : index
-  %c_values = index.constant 32 : index
-  %b_block = index.constant 18 : offset
+  %c8 = index.constant 8 : index
+  %c16 = index.constant 16 : index
+  %c32 = index.constant 32 : index
+  %b2 = index.constant 2 : offset
+  %b8 = index.constant 8 : offset
+  %b18 = index.constant 18 : offset
+  %c0_i32 = scalar.constant 0 : i32
+  %c4_i32 = scalar.constant 4 : i32
   %part_in = index.assume %part [range(%part, 0, 15)] : index
-  %o0, %o1, %o2, %o3 = func.call @ggml_hrx_offsets16(%part_in) : (index) -> (index, index, index, index)
-  %blk = index.div %o0, %c_values : index
-  %j0 = index.rem %o0, %c_values : index
-  %blk_add = index.scale %blk, %b_block : index, offset -> offset
-  %blk_byte = index.add %sb_byte, %blk_add : offset
-  %j1 = index.add %j0, %c4 : index
-  %j2 = index.add %j1, %c4 : index
-  %j3 = index.add %j2, %c4 : index
-  %w0 = func.call @ggml_iq4_nl_values4_at(%weight, %blk_byte, %j0) : (buffer, offset, index) -> (vector<4xf32>)
-  %w1 = func.call @ggml_iq4_nl_values4_at(%weight, %blk_byte, %j1) : (buffer, offset, index) -> (vector<4xf32>)
-  %w2 = func.call @ggml_iq4_nl_values4_at(%weight, %blk_byte, %j2) : (buffer, offset, index) -> (vector<4xf32>)
-  %w3 = func.call @ggml_iq4_nl_values4_at(%weight, %blk_byte, %j3) : (buffer, offset, index) -> (vector<4xf32>)
+  %block = index.div %part_in, %c2 : index
+  %half = index.rem %part_in, %c2 : index
+  %block_add = index.scale %block, %b18 : index, offset -> offset
+  %block_byte = index.add %sb_byte, %block_add : offset
+  %half_add = index.scale %half, %b8 : index, offset -> offset
+  %code_byte0 = index.add %block_byte, %b2 : offset
+  %code_byte = index.add %code_byte0, %half_add : offset
+  %d_view = buffer.view %weight[%block_byte] : buffer -> view<1xf16>
+  %d_vec = vector.load %d_view[%c0] : view<1xf16> -> vector<1xf16>
+  %d_f16 = vector.extract %d_vec[0] : vector<1xf16> -> f16
+  %d = scalar.extf %d_f16 : f16 to f32
+  %scale4 = vector.splat %d : vector<4xf32>
+  %code_view = buffer.view %weight[%code_byte] : buffer -> view<2xi32>
+  %codes = vector.load %code_view[%c0] : view<2xi32> -> vector<2xi32>
+  %c0w = vector.extract %codes[0] : vector<2xi32> -> i32
+  %c1w = vector.extract %codes[1] : vector<2xi32> -> i32
+  %t0 = func.call @ggml_iq4_lut_vec4(%lut, %c0w, %c0_i32) : (buffer, i32, i32) -> (vector<4xf32>)
+  %t1 = func.call @ggml_iq4_lut_vec4(%lut, %c1w, %c0_i32) : (buffer, i32, i32) -> (vector<4xf32>)
+  %t2 = func.call @ggml_iq4_lut_vec4(%lut, %c0w, %c4_i32) : (buffer, i32, i32) -> (vector<4xf32>)
+  %t3 = func.call @ggml_iq4_lut_vec4(%lut, %c1w, %c4_i32) : (buffer, i32, i32) -> (vector<4xf32>)
+  %w0 = vector.mulf %scale4, %t0 : vector<4xf32>
+  %w1 = vector.mulf %scale4, %t1 : vector<4xf32>
+  %w2 = vector.mulf %scale4, %t2 : vector<4xf32>
+  %w3 = vector.mulf %scale4, %t3 : vector<4xf32>
+  %o_block = index.mul %block, %c32 : index
+  %o_half = index.mul %half, %c8 : index
+  %o0 = index.add %o_block, %o_half : index
+  %o1 = index.add %o0, %c4 : index
+  %o2 = index.add %o0, %c16 : index
+  %o3 = index.add %o2, %c4 : index
   template.return %w0, %w1, %w2, %w3, %o0, %o1, %o2, %o3 : vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>, index, index, index, index
 }
 
 template.def<@ggml.weight.offsets16> device @ggml_iq4_nl_offsets16(%wtype: index, %part: index) -> (index, index, index, index) where [eq(%wtype, 9)] {
-  %o0, %o1, %o2, %o3 = func.call @ggml_hrx_offsets16(%part) : (index) -> (index, index, index, index)
+  %c2 = index.constant 2 : index
+  %c4 = index.constant 4 : index
+  %c8 = index.constant 8 : index
+  %c16 = index.constant 16 : index
+  %c32 = index.constant 32 : index
+  %part_in = index.assume %part [range(%part, 0, 15)] : index
+  %block = index.div %part_in, %c2 : index
+  %half = index.rem %part_in, %c2 : index
+  %o_block = index.mul %block, %c32 : index
+  %o_half = index.mul %half, %c8 : index
+  %o0 = index.add %o_block, %o_half : index
+  %o1 = index.add %o0, %c4 : index
+  %o2 = index.add %o0, %c16 : index
+  %o3 = index.add %o2, %c4 : index
   template.return %o0, %o1, %o2, %o3 : index, index, index, index
 }
 
