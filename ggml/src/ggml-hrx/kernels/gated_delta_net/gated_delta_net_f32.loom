@@ -11,6 +11,9 @@ config.decl @ggml.gated_delta_net.chains : %value: index where [range(%value, 1,
 // Lanes that share one state column. The caller makes sure that they divide the head width.
 config.decl @ggml.gated_delta_net.lanes : %value: index where [range(%value, 4, 64), power_of_two(%value)]
 
+// 1: replay the pending tokens before the new tokens. The gate must be one value for each head.
+config.decl @ggml.gated_delta_net.replay : %value: index where [range(%value, 0, 1)]
+
 target.decl @ggml_wave64
 
 template.decl @ggml.reduce.sum_f32(%value: f32, %lanes: index) -> (f32)
@@ -19,7 +22,7 @@ kernel.def target(@ggml_wave64) export("ggml_gated_delta_net_f32") @ggml_gated_d
   %one = index.constant 1 : index
   %wg_size = index.constant 64 : index
   kernel.launch.config workgroups(%n_col_blocks, %n_heads, %n_seqs) workgroup_size(%wg_size, %one, %one) : index
-} launch(%n_heads_in: index, %n_tokens_in: index, %n_seqs_in: index, %n_slots_in: index, %q_ne1_in: index, %q_rs3_in: index, %q_s1_in: index, %q_s2_in: index, %q_s3_in: index, %q_span_in: index, %k_ne1_in: index, %k_rs3_in: index, %k_s1_in: index, %k_s2_in: index, %k_s3_in: index, %k_span_in: index, %v_s1_in: index, %v_s2_in: index, %v_s3_in: index, %v_span_in: index, %g_span_in: index, %b_span_in: index, %st_span_in: index, %dst_span_in: index, %q_in: buffer, %k_in: buffer, %v_in: buffer, %g_in: buffer, %beta_in: buffer, %state_in: buffer, %dst_in: buffer) {
+} launch(%n_heads_in: index, %n_tokens_in: index, %n_seqs_in: index, %n_slots_in: index, %q_ne1_in: index, %q_rs3_in: index, %q_s1_in: index, %q_s2_in: index, %q_s3_in: index, %q_span_in: index, %k_ne1_in: index, %k_rs3_in: index, %k_s1_in: index, %k_s2_in: index, %k_s3_in: index, %k_span_in: index, %v_s1_in: index, %v_s2_in: index, %v_s3_in: index, %v_span_in: index, %g_span_in: index, %b_span_in: index, %st_span_in: index, %dst_span_in: index, %n_pend_in: index, %keep_in: index, %pk_s1_in: index, %pk_s2_in: index, %pk_s3_in: index, %pk_span_in: index, %pv_s1_in: index, %pv_s2_in: index, %pv_s3_in: index, %pv_span_in: index, %pgb_s1_in: index, %pgb_s2_in: index, %pgb_s3_in: index, %pgb_span_in: index, %nrep_span_in: index, %q_in: buffer, %k_in: buffer, %v_in: buffer, %g_in: buffer, %beta_in: buffer, %state_in: buffer, %dst_in: buffer, %pk: buffer, %pv: buffer, %pgb: buffer, %nrep: buffer) {
   // supports_gated_delta_net checks these ranges.
   %n_heads = index.assume %n_heads_in [range(%n_heads_in, 1, 2147483647)] : index
   %n_tokens = index.assume %n_tokens_in [range(%n_tokens_in, 1, 2147483647)] : index
@@ -45,6 +48,21 @@ kernel.def target(@ggml_wave64) export("ggml_gated_delta_net_f32") @ggml_gated_d
   %b_span = index.assume %b_span_in [range(%b_span_in, 1, 2147483647)] : index
   %st_span = index.assume %st_span_in [range(%st_span_in, 1, 2147483647)] : index
   %dst_span = index.assume %dst_span_in [range(%dst_span_in, 1, 2147483647)] : index
+  %n_pend = index.assume %n_pend_in [range(%n_pend_in, 0, 2147483647)] : index
+  %keep_flag = index.assume %keep_in [range(%keep_in, 0, 1)] : index
+  %pk_s1 = index.assume %pk_s1_in [range(%pk_s1_in, 0, 2147483647)] : index
+  %pk_s2 = index.assume %pk_s2_in [range(%pk_s2_in, 0, 2147483647)] : index
+  %pk_s3 = index.assume %pk_s3_in [range(%pk_s3_in, 0, 2147483647)] : index
+  %pk_span = index.assume %pk_span_in [range(%pk_span_in, 1, 2147483647)] : index
+  %pv_s1 = index.assume %pv_s1_in [range(%pv_s1_in, 0, 2147483647)] : index
+  %pv_s2 = index.assume %pv_s2_in [range(%pv_s2_in, 0, 2147483647)] : index
+  %pv_s3 = index.assume %pv_s3_in [range(%pv_s3_in, 0, 2147483647)] : index
+  %pv_span = index.assume %pv_span_in [range(%pv_span_in, 1, 2147483647)] : index
+  %pgb_s1 = index.assume %pgb_s1_in [range(%pgb_s1_in, 0, 2147483647)] : index
+  %pgb_s2 = index.assume %pgb_s2_in [range(%pgb_s2_in, 0, 2147483647)] : index
+  %pgb_s3 = index.assume %pgb_s3_in [range(%pgb_s3_in, 0, 2147483647)] : index
+  %pgb_span = index.assume %pgb_span_in [range(%pgb_span_in, 1, 2147483647)] : index
+  %nrep_span = index.assume %nrep_span_in [range(%nrep_span_in, 1, 2147483647)] : index
 
   %c0 = index.constant 0 : index
   %c1 = index.constant 1 : index
@@ -134,7 +152,91 @@ kernel.def target(@ggml_wave64) export("ggml_gated_delta_net_f32") @ggml_gated_d
 
   // Clamp each load base into its binding. For a valid op, the base is always in range.
   %t_last = index.sub %n_tokens, %c1 : index
-  %fin = scf.for %t = [%c0 to %n_tokens step %c1](%st = %init : vector<[%rpl]xf32>) -> (vector<[%rpl]xf32>) {
+  %replay_cfg = config.get @ggml.gated_delta_net.replay : index
+  %do_replay = index.cmp ne, %replay_cfg, %c0 : index
+  %n_rep = scf.if %do_replay -> (index) {
+    %nr_ok = index.cmp ult, %seq, %nrep_span : index
+    %nr_at = scf.select %nr_ok, %seq, %c0 : index
+    %nr_view = buffer.view %nrep[%zero] : buffer -> view<[%nrep_span]xi32>
+    %nr_i32 = view.load %nr_view[%nr_at] : view<[%nrep_span]xi32> -> i32
+    %nr_raw = index.cast %nr_i32 : i32 to index
+    %nr_lo = index.max %nr_raw, %c0 : index
+    %nr_hi = index.min %nr_lo, %n_pend : index
+    scf.yield %nr_hi : index
+  } else {
+    scf.yield %c0 : index
+  }
+  %pk_hs = index.mul %ik1, %pk_s1 : index
+  %pk_sq = index.mul %seq, %pk_s3 : index
+  %pk_hq = index.add %pk_hs, %pk_sq : index
+  %pv_hs = index.mul %head, %pv_s1 : index
+  %pv_sq = index.mul %seq, %pv_s3 : index
+  %pv_hq = index.add %pv_hs, %pv_sq : index
+  %pgb_hs = index.mul %head, %pgb_s1 : index
+  %pgb_sq = index.mul %seq, %pgb_s3 : index
+  %pgb_hq = index.add %pgb_hs, %pgb_sq : index
+  %st_rep = scf.for %t = [%c0 to %n_rep step %c1](%st = %init : vector<[%rpl]xf32>) -> (vector<[%rpl]xf32>) {
+    %pk_t = index.mul %t, %pk_s2 : index
+    %pk_row = index.add %pk_hq, %pk_t : index
+    %pk_end = index.add %pk_row, %s_v : index
+    %pk_ok = index.cmp ule, %pk_end, %pk_span : index
+    %pk_at = scf.select %pk_ok, %pk_row, %c0 : index
+    %pk_byte = index.scale %pk_at, %b4 : index, offset -> offset
+    %pk_view = buffer.view %pk[%pk_byte] : buffer -> view<[%s_v]xf32>
+    %pkt = vector.load %pk_view[%row0] : view<[%s_v]xf32> -> vector<[%rpl]xf32>
+    %pv_t = index.mul %t, %pv_s2 : index
+    %pv_row = index.add %pv_hq, %pv_t : index
+    %pv_end = index.add %pv_row, %s_v : index
+    %pv_ok = index.cmp ule, %pv_end, %pv_span : index
+    %pv_at = scf.select %pv_ok, %pv_row, %c0 : index
+    %pv_byte = index.scale %pv_at, %b4 : index, offset -> offset
+    %pv_view = buffer.view %pv[%pv_byte] : buffer -> view<[%s_v]xf32>
+    %pvt = view.load %pv_view[%j] : view<[%s_v]xf32> -> f32
+    %pg_t = index.mul %t, %pgb_s2 : index
+    %pg_at0 = index.add %pgb_hq, %pg_t : index
+    %pg_ok = index.cmp ult, %pg_at0, %pgb_span : index
+    %pg_at = scf.select %pg_ok, %pg_at0, %c0 : index
+    %pg_byte = index.scale %pg_at, %b4 : index, offset -> offset
+    %pg_one = buffer.view %pgb[%pg_byte] : buffer -> view<1xf32>
+    %pgt = view.load %pg_one[%c0] : view<1xf32> -> f32
+    %tb = index.add %n_pend, %t : index
+    %pb_t = index.mul %tb, %pgb_s2 : index
+    %pb_at0 = index.add %pgb_hq, %pb_t : index
+    %pb_ok = index.cmp ult, %pb_at0, %pgb_span : index
+    %pb_at = scf.select %pb_ok, %pb_at0, %c0 : index
+    %pb_byte = index.scale %pb_at, %b4 : index, offset -> offset
+    %pb_one = buffer.view %pgb[%pb_byte] : buffer -> view<1xf32>
+    %pbt = view.load %pb_one[%c0] : view<1xf32> -> f32
+    %pe = scalar.expf<afn> %pgt : f32
+    %pev = vector.splat %pe : vector<[%rpl]xf32>
+    %pdec = vector.mulf %st, %pev : vector<[%rpl]xf32>
+    %pkv_part = scf.for %ch = [%c0 to %n_chains step %c1](%sum = %zero_f32 : f32) -> (f32) unroll {
+      %ch_off = index.mul %ch, %chain_len : index
+      %a_s = vector.slice %pdec[%ch_off] : vector<[%rpl]xf32> -> vector<[%chain_len]xf32>
+      %b_s = vector.slice %pkt[%ch_off] : vector<[%rpl]xf32> -> vector<[%chain_len]xf32>
+      %d = vector.dotf %a_s, %b_s, %zero_f32 : vector<[%chain_len]xf32>, vector<[%chain_len]xf32>, f32
+      %sum_next = scalar.addf %sum, %d : f32
+      scf.yield %sum_next : f32
+    }
+    %pkv = template.apply<@ggml.reduce.sum_f32>(%pkv_part, %lanes) : (f32, index) -> (f32)
+    %perr = scalar.subf %pvt, %pkv : f32
+    %pdelta = scalar.mulf %perr, %pbt : f32
+    %pdelta_v = vector.splat %pdelta : vector<[%rpl]xf32>
+    %pnew = vector.fmaf %pkt, %pdelta_v, %pdec : vector<[%rpl]xf32>
+    scf.yield %pnew : vector<[%rpl]xf32>
+  }
+  %keep_on = index.cmp ne, %keep_flag, %c0 : index
+  %keep_store = scalar.andi %keep_on, %col_ok : i1
+  scf.if %keep_store {
+    %ks_end = index.add %snap_head, %ss : index
+    %ks_fits = index.cmp ule, %ks_end, %dst_span : index
+    scf.if %ks_fits {
+      %ks_byte = index.scale %snap_head, %b4 : index, offset -> offset
+      %ks_view = buffer.view %dst[%ks_byte] : buffer -> view<[%ss]xf32>
+      vector.store %st_rep, %ks_view[%st_lane] : vector<[%rpl]xf32>, view<[%ss]xf32>
+    }
+  }
+  %fin = scf.for %t = [%c0 to %n_tokens step %c1](%st = %st_rep : vector<[%rpl]xf32>) -> (vector<[%rpl]xf32>) {
     %k_t = index.mul %t, %k_s2 : index
     %k_row = index.add %k_hq, %k_t : index
     %k_end = index.add %k_row, %s_v : index
@@ -238,7 +340,9 @@ kernel.def target(@ggml_wave64) export("ggml_gated_delta_net_f32") @ggml_gated_d
     %sb = index.add %snap_head, %slot_off : index
     %sb_end = index.add %sb, %ss : index
     %sb_fits = index.cmp ule, %sb_end, %dst_span : index
-    %keep_ok = scalar.andi %keep, %sb_fits : i1
+    %keep_all = index.cmp eq, %keep_flag, %c0 : index
+    %keep_slot = scalar.andi %keep, %keep_all : i1
+    %keep_ok = scalar.andi %keep_slot, %sb_fits : i1
     scf.if %keep_ok {
       scf.if %col_ok {
         %sb_byte = index.scale %sb, %b4 : index, offset -> offset
