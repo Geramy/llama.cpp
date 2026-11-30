@@ -68,10 +68,14 @@ bool ggml_hrx_op_soft_max(ggml_backend_hrx_context * ctx, const ggml_tensor * no
         mask_type = mask->type == GGML_TYPE_F16 ? "2" : "1";
     }
 
+    int64_t wg = 64;
+    while (wg < 1024 && wg * ctx->device->tune->soft_max_values_per_lane < src->ne[0]) {
+        wg *= 2;
+    }
     ggml_hrx_kernel_desc desc;
     desc.file   = "softmax/soft_max_f32.loom";
     desc.symbol = "ggml_soft_max_f32";
-    desc.config = { { "ggml.soft_max.mask", mask_type }, { "ggml.norm.wg_size", std::to_string(ctx->device->tune->norm_wg_size) } };
+    desc.config = { { "ggml.soft_max.mask", mask_type }, { "ggml.norm.wg_size", std::to_string(wg) } };
     ggml_hrx_kernel * kernel = ggml_hrx_get_kernel(ctx->device, desc);
 
     const int64_t rows = ggml_nrows(node);

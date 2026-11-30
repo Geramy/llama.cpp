@@ -18,6 +18,9 @@ config.decl @ggml.mul_mat.xk_rows : %value: index where [range(%value, 1, 128)]
 
 config.decl @ggml.mul_mat.xk_depth : %value: index where [range(%value, 1, 4)]
 
+// Values in the LDS stage: rows * columns * superblocks.
+config.decl @ggml.mul_mat.xk_stage : %value: index where [range(%value, 1, 12288)]
+
 
 target.decl @ggml_wave32
 
@@ -71,14 +74,13 @@ func.def inline @ggml_hrx_mul_mat_batch(%batch: index, %ne12: index, %r2: index,
   func.return %w_base, %x_base, %d_base : index, index, index
 }
 
-func.def inline @ggml_hrx_xk_stage_index(%p: index, %col: index, %sb: index, %n_tile: index, %n_sb: index) -> (index) {
-  %c12287 = index.constant 12287 : index
+func.def inline @ggml_hrx_xk_stage_index(%p: index, %col: index, %sb: index, %n_tile: index, %n_sb: index, %stage_m1: index) -> (index) {
   %p_cols = index.mul %p, %n_tile : index
   %p_col = index.add %p_cols, %col : index
   %p_sbs = index.mul %p_col, %n_sb : index
   %idx = index.add %p_sbs, %sb : index
-  %idx_min = index.min %idx, %c12287 : index
-  %index = index.assume %idx_min [range(%idx_min, 0, 12287)] : index
+  %idx_min = index.min %idx, %stage_m1 : index
+  %index = index.assume %idx_min [range(%idx_min, 0, %stage_m1)] : index
   func.return %index : index
 }
 
@@ -128,7 +130,10 @@ kernel.def target(@ggml_wave32) export("ggml_mul_mat_xk") @ggml_mul_mat_xk(%n_ro
   %c8 = index.constant 8 : index
   %c16 = index.constant 16 : index
   %c256 = index.constant 256 : index
-  %stage_bytes = index.constant 49152 : offset
+  %stage_n = config.get @ggml.mul_mat.xk_stage : index
+  %b4 = index.constant 4 : offset
+  %stage_bytes = index.scale %stage_n, %b4 : index, offset -> offset
+  %stage_m1 = index.sub %stage_n, %c1 : index
   %b0 = index.constant 0 : offset
   %zero = scalar.constant 0.0 : f32
   %zero4 = vector.splatf 0.0 : vector<4xf32>
@@ -158,7 +163,7 @@ kernel.def target(@ggml_wave32) export("ggml_mul_mat_xk") @ggml_mul_mat_xk(%n_ro
   %lut_iq4 = scf.select %lut_is_iq4, %true, %lut_is_nl : i1
   func.call @ggml_iq4_lut_init(%lut, %t, %lut_iq4) : (buffer, index, i1)
   kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
-  %stage_view = buffer.view %stage[%b0] : buffer -> view<12288xf32>
+  %stage_view = buffer.view %stage[%b0] : buffer -> view<[%stage_n]xf32>
   %unit_bytes, %sb_bytes, %sb_units = template.apply<@ggml.weight.superblock>(%wtype) : (index) -> (offset, offset, index)
   %n_sb = index.mul %slots, %n_chunks : index
   %row0 = index.mul %wg, %n_pass : index
@@ -227,8 +232,8 @@ kernel.def target(@ggml_wave32) export("ggml_mul_mat_xk") @ggml_mul_mat_xk(%n_ro
         %v6 = scf.select %is6, %s6, %v5 : f32
         %v7 = scf.select %is7, %s7, %v6 : f32
         scf.if %in_tile {
-          %i = func.call @ggml_hrx_xk_stage_index(%p, %part, %sb_g, %n_tile, %n_sb) : (index, index, index, index, index) -> (index)
-          view.store %v7, %stage_view[%i] : f32, view<12288xf32>
+          %i = func.call @ggml_hrx_xk_stage_index(%p, %part, %sb_g, %n_tile, %n_sb, %stage_m1) : (index, index, index, index, index, index) -> (index)
+          view.store %v7, %stage_view[%i] : f32, view<[%stage_n]xf32>
         }
       }
     }
@@ -243,8 +248,8 @@ kernel.def target(@ggml_wave32) export("ggml_mul_mat_xk") @ggml_mul_mat_xk(%n_ro
       %col_in = index.cmp ult, %col, %n_cols : index
       scf.if %col_in {
         %sum = scf.for %j = [%c0 to %n_sb step %c1](%acc = %zero : f32) -> (f32) {
-          %i = func.call @ggml_hrx_xk_stage_index(%row_local, %col, %j, %n_tile, %n_sb) : (index, index, index, index, index) -> (index)
-          %part_sum = view.load %stage_view[%i] : view<12288xf32> -> f32
+          %i = func.call @ggml_hrx_xk_stage_index(%row_local, %col, %j, %n_tile, %n_sb, %stage_m1) : (index, index, index, index, index, index) -> (index)
+          %part_sum = view.load %stage_view[%i] : view<[%stage_n]xf32> -> f32
           %a = scalar.addf %acc, %part_sum : f32
           scf.yield %a : f32
         }

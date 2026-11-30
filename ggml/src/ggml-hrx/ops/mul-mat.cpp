@@ -177,7 +177,7 @@ bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * nod
         ggml_hrx_env_i64("GGML_HRX_XK", 1) != 0) {
         const int64_t n_sb = w->ne[0] / 256;
         int64_t       slots = 0;
-        for (int64_t s = std::min(n_sb, xk.max_slots); s >= 4; --s) {
+        for (int64_t s = std::min(n_sb, ggml_hrx_env_i64("GGML_HRX_XK_SLOTS", xk.max_slots)); s >= 4; --s) {
             if (n_sb % s == 0) {
                 slots = s;
                 break;
@@ -200,7 +200,8 @@ bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * nod
                     { "ggml.mul_mat.xk_slots", std::to_string(slots) },
                     { "ggml.mul_mat.xk_chunks", std::to_string(chunks) },
                     { "ggml.mul_mat.xk_rows", std::to_string(rows) },
-                    { "ggml.mul_mat.xk_depth", std::to_string(xk.depth) },
+                    { "ggml.mul_mat.xk_stage", std::to_string(rows * x->ne[1] * n_sb) },
+                    { "ggml.mul_mat.xk_depth", std::to_string(ggml_hrx_env_i64("GGML_HRX_XK_DEPTH", xk.depth)) },
                 };
                 ggml_hrx_kernel * xkernel = ggml_hrx_get_kernel(ctx->device, xdesc);
                 return ggml_hrx_dispatch(ctx, xkernel, { w->ne[1], n_batch },

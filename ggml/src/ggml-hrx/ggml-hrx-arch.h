@@ -69,6 +69,9 @@ struct ggml_hrx_tune {
     int64_t fa_max_splits;
 
     ggml_hrx_mul_mat_xk_tune mul_mat_xk;
+
+    // SOFT_MAX: one workgroup of 64 to 1024 lanes for each row. A lane gets about this many values of a row. 1 or more.
+    int64_t soft_max_values_per_lane;
 };
 
 struct ggml_hrx_arch {
