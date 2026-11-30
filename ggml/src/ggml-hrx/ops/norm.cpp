@@ -65,6 +65,12 @@ static bool ggml_hrx_row_norm(ggml_backend_hrx_context * ctx, const ggml_tensor 
         desc.config.push_back({ "ggml.rms_norm.vecs", std::to_string(vecs) });
         desc.libs   = { "motifs/reduce.loom" };
         workload    = { (rows + rows_per_group - 1) / rows_per_group };
+    } else if (!elem_strided && std::strcmp(symbol, "ggml_rms_norm_f32") == 0 && ne0 % 4 == 0 && ne0 > ctx->device->tune->rms_norm_rows_max &&
+               ne0 <= 32 * ctx->device->tune->norm_wg_size && rows <= max_elems &&
+               (int64_t) (ggml_nbytes(src) / 4) <= max_elems && (int64_t) (ggml_nbytes(node) / 4) <= max_elems) {
+        desc.symbol = "ggml_rms_norm_f32_wg";
+        desc.config.push_back({ "ggml.rms_norm.vecs", std::to_string((ne0 + 4 * ctx->device->tune->norm_wg_size - 1) / (4 * ctx->device->tune->norm_wg_size)) });
+        desc.libs   = { "motifs/reduce.loom" };
     }
     ggml_hrx_kernel * kernel = ggml_hrx_get_kernel(ctx->device, desc);
 
