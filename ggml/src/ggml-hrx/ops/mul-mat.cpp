@@ -147,9 +147,40 @@ bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * nod
 
     const int64_t n_batch = x->ne[2] * x->ne[3];
 
+
+    // The matrix-op kernels read the input as F16. One pass rounds it for all row tiles.
+    const ggml_tensor * x_bind = x;
+    int64_t             x_s[GGML_MAX_DIMS] = { xs[0], xs[1], xs[2], xs[3] };
+    int64_t             x_span             = (int64_t) (ggml_nbytes(x) / sizeof(float));
+    if (wmma) {
+        const int64_t k    = w->ne[0];
+        const int64_t rows = x->ne[1] * n_batch;
+        const ggml_tensor * x16 = ggml_hrx_scratch(ctx, (size_t) (rows * k * sizeof(ggml_fp16_t)));
+        if (x16 == nullptr) {
+            return false;
+        }
+        ggml_hrx_kernel_desc cdesc;
+        cdesc.file   = "matmul/x_f16.loom";
+        cdesc.symbol = "ggml_mul_mat_x_f16";
+        cdesc.config.push_back(ggml_hrx_elementwise_wg_config(ctx->device));
+        ggml_hrx_kernel * ckernel = ggml_hrx_get_kernel(ctx->device, cdesc);
+        const int64_t     chunks  = k / 8;
+        if (!ggml_hrx_dispatch(ctx, ckernel, { rows * chunks },
+                { rows * chunks, chunks, x->ne[1], x->ne[2], xs[1], xs[2], xs[3], x_span }, { x, x16 })) {
+            return false;
+        }
+        x_bind = x16;
+        x_s[0] = 1;
+        x_s[1] = k;
+        x_s[2] = x->ne[1] * k;
+        x_s[3] = x->ne[1] * k * x->ne[2];
+        x_span = rows * k;
+    }
     ggml_hrx_kernel_desc desc;
+    const int64_t wide_min = ggml_hrx_env_i64("GGML_HRX_WMMA_WIDE_MIN", ctx->device->tune->mul_mat_wmma_wide_min_cols);
+    const bool    wide     = wmma && x->ne[1] >= wide_min;
     desc.file   = wmma ? "matmul/mul_mat_wmma.loom" : "matmul/mul_mat.loom";
-    desc.symbol = wmma ? "ggml_mul_mat_wmma" : vec_xs ? "ggml_mul_mat_vec_xs" : vec ? "ggml_mul_mat_vec" : "ggml_mul_mat_tiled";
+    desc.symbol = wide ? "ggml_mul_mat_wmma128" : wmma ? "ggml_mul_mat_wmma" : vec_xs ? "ggml_mul_mat_vec_xs" : vec ? "ggml_mul_mat_vec" : "ggml_mul_mat_tiled";
     desc.libs   = { "motifs/common.loom", "motifs/float.loom", "motifs/iq3_s.loom", "motifs/iq4.loom", "motifs/kq.loom", "motifs/q3_k.loom",
                     "motifs/q4_0.loom", "motifs/q6_k.loom", "motifs/q8_0.loom", "matmul/lib/mm_core.loom", "matmul/lib/mm_vec.loom" };
     if (wmma) {
@@ -183,8 +214,8 @@ bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * nod
         {
             w->ne[0], w->ne[1], x->ne[1], x->ne[2], x->ne[2] / w->ne[2], x->ne[3] / w->ne[3],
             ws[1], ws[2], ws[3], ggml_hrx_mul_mat_weight_span(w),
-            xs[0], xs[1], xs[2], xs[3], (int64_t) (ggml_nbytes(x) / sizeof(float)),
+            x_s[0], x_s[1], x_s[2], x_s[3], x_span,
             ds[1], ds[2], ds[3], (int64_t) (ggml_nbytes(node) / sizeof(float)),
         },
-        { w, x, node });
+        { w, x_bind, node });
 }

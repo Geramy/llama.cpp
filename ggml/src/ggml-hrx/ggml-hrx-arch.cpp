@@ -48,6 +48,7 @@ static constexpr ggml_hrx_tune ggml_hrx_tune_rdna3_5 = [] {
     t.norm_wg_size           = 256;
     t.concat_tile            = 32;
     t.stream_wg_per_cu       = 0;
+    t.mul_mat_wmma_wide_min_cols = 128;
     t.rms_norm_rows_max      = 2048;
     t.rms_norm_lanes_max     = 64;
     t.gated_delta_net_lanes  = 4;

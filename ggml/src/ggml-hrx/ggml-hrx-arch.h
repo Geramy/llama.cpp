@@ -36,6 +36,9 @@ struct ggml_hrx_tune {
     // At most 16. Workgroup limit for each CU of the grid-stride copy kernel. 0 disables this kernel.
     int64_t stream_wg_per_cu;
 
+    // Prefill matmul: the 128-column tile kernel runs for at least this many input columns. Env GGML_HRX_WMMA_WIDE_MIN.
+    int64_t mul_mat_wmma_wide_min_cols;
+
     int64_t rms_norm_rows_max;  // At most 2048.
     int64_t rms_norm_lanes_max; // 16, 32 or 64. Lanes for each row of the rows kernel.
 
