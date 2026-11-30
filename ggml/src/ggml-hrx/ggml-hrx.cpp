@@ -610,9 +610,12 @@ static bool ggml_hrx_compute_node(ggml_backend_hrx_context * ctx, const ggml_ten
         case GGML_OP_DUP:
         case GGML_OP_CONT:            return ggml_hrx_op_cpy(ctx, node);
         case GGML_OP_CONCAT:          return ggml_hrx_op_concat(ctx, node);
+        case GGML_OP_PAD:             return ggml_hrx_op_pad(ctx, node);
         case GGML_OP_GET_ROWS:        return ggml_hrx_op_get_rows(ctx, node);
         case GGML_OP_SET_ROWS:        return ggml_hrx_op_set_rows(ctx, node);
         case GGML_OP_RMS_NORM:        return ggml_hrx_op_rms_norm(ctx, node);
+        case GGML_OP_L2_NORM:         return ggml_hrx_op_l2_norm(ctx, node);
+        case GGML_OP_SOFT_MAX:        return ggml_hrx_op_soft_max(ctx, node);
         case GGML_OP_ROPE:            return ggml_hrx_op_rope(ctx, node);
         case GGML_OP_MUL_MAT:         return ggml_hrx_op_mul_mat(ctx, node);
         case GGML_OP_FLASH_ATTN_EXT:  return ggml_hrx_op_flash_attn_ext(ctx, node);
@@ -817,9 +820,12 @@ static bool ggml_backend_hrx_device_supports_op(ggml_backend_dev_t dev, const gg
         case GGML_OP_DUP:
         case GGML_OP_CONT:            return ggml_hrx_supports_cpy(ctx, op);
         case GGML_OP_CONCAT:          return ggml_hrx_supports_concat(ctx, op);
+        case GGML_OP_PAD:             return ggml_hrx_supports_pad(ctx, op);
         case GGML_OP_GET_ROWS:        return ggml_hrx_supports_get_rows(ctx, op);
         case GGML_OP_SET_ROWS:        return ggml_hrx_supports_set_rows(ctx, op);
         case GGML_OP_RMS_NORM:        return ggml_hrx_supports_rms_norm(ctx, op);
+        case GGML_OP_L2_NORM:         return ggml_hrx_supports_l2_norm(ctx, op);
+        case GGML_OP_SOFT_MAX:        return ggml_hrx_supports_soft_max(ctx, op);
         case GGML_OP_ROPE:            return ggml_hrx_supports_rope(ctx, op);
         case GGML_OP_MUL_MAT:         return ggml_hrx_supports_mul_mat(ctx, op);
         case GGML_OP_FLASH_ATTN_EXT:  return ggml_hrx_supports_flash_attn_ext(ctx, op);

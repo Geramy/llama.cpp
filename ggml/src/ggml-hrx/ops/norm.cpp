@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-static bool ggml_hrx_supports_row_norm(const ggml_tensor * op) {
+static bool ggml_hrx_supports_row_norm(const ggml_tensor * op, bool elem_strided) {
     const ggml_tensor * src = op->src[0];
     if (src->type != GGML_TYPE_F32 || op->type != GGML_TYPE_F32) {
         return false;
@@ -15,7 +15,7 @@ static bool ggml_hrx_supports_row_norm(const ggml_tensor * op) {
     if (!ggml_hrx_elem_strides(src, ss) || !ggml_hrx_elem_strides(op, ds)) {
         return false;
     }
-    if (ss[0] != 1 || ds[0] != 1) {
+    if (!elem_strided && (ss[0] != 1 || ds[0] != 1)) {
         return false;
     }
     float eps;
@@ -29,7 +29,7 @@ static bool ggml_hrx_supports_row_norm(const ggml_tensor * op) {
 }
 
 static bool ggml_hrx_row_norm(ggml_backend_hrx_context * ctx, const ggml_tensor * node, const char * file,
-                              const char * symbol) {
+                              const char * symbol, bool elem_strided) {
     const ggml_tensor * src = node->src[0];
     if (ggml_nelements(node) == 0) {
         return true;
@@ -52,7 +52,7 @@ static bool ggml_hrx_row_norm(ggml_backend_hrx_context * ctx, const ggml_tensor 
     desc.config = { { "ggml.norm.wg_size", std::to_string(ctx->device->tune->norm_wg_size) } };
     // The rows kernel needs all offsets below 2^31 - 8.
     const int64_t max_elems = INT_MAX - 1024;
-    if (ne0 % 4 == 0 && ne0 <= ctx->device->tune->rms_norm_rows_max && rows <= max_elems &&
+    if (!elem_strided && ne0 % 4 == 0 && ne0 <= ctx->device->tune->rms_norm_rows_max && rows <= max_elems &&
         (int64_t) (ggml_nbytes(src) / 4) <= max_elems && (int64_t) (ggml_nbytes(node) / 4) <= max_elems) {
         int64_t lanes = 16;
         while (lanes < ctx->device->tune->rms_norm_lanes_max && 4 * lanes < ne0) {
@@ -68,19 +68,33 @@ static bool ggml_hrx_row_norm(ggml_backend_hrx_context * ctx, const ggml_tensor 
     }
     ggml_hrx_kernel * kernel = ggml_hrx_get_kernel(ctx->device, desc);
 
-    return ggml_hrx_dispatch(ctx, kernel, workload, {
+    std::vector<int64_t> scalars = {
         rows, src->ne[0], src->ne[1], src->ne[2],
         ss[1], ss[2], ss[3], (int64_t) (ggml_nbytes(src) / 4),
         ds[1], ds[2], ds[3], (int64_t) (ggml_nbytes(node) / 4),
         (int64_t) eps_bits,
-    }, { src, node });
+    };
+    if (elem_strided) {
+        scalars.push_back(ss[0]);
+        scalars.push_back(ds[0]);
+    }
+    return ggml_hrx_dispatch(ctx, kernel, workload, scalars, { src, node });
 }
 
 bool ggml_hrx_supports_rms_norm(const ggml_hrx_device_context * dev, const ggml_tensor * op) {
     GGML_UNUSED(dev);
-    return ggml_hrx_supports_row_norm(op);
+    return ggml_hrx_supports_row_norm(op, false);
 }
 
 bool ggml_hrx_op_rms_norm(ggml_backend_hrx_context * ctx, const ggml_tensor * node) {
-    return ggml_hrx_row_norm(ctx, node, "norm/rms_norm_f32.loom", "ggml_rms_norm_f32");
+    return ggml_hrx_row_norm(ctx, node, "norm/rms_norm_f32.loom", "ggml_rms_norm_f32", false);
+}
+
+bool ggml_hrx_supports_l2_norm(const ggml_hrx_device_context * dev, const ggml_tensor * op) {
+    GGML_UNUSED(dev);
+    return ggml_hrx_supports_row_norm(op, true);
+}
+
+bool ggml_hrx_op_l2_norm(ggml_backend_hrx_context * ctx, const ggml_tensor * node) {
+    return ggml_hrx_row_norm(ctx, node, "norm/l2_norm_f32.loom", "ggml_l2_norm_f32", true);
 }
