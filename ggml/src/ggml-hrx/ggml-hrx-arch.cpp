@@ -2,6 +2,10 @@
 
 #include <cstring>
 
+static constexpr bool ggml_hrx_pow2(int64_t v) {
+    return v > 0 && (v & (v - 1)) == 0;
+}
+
 // The limits follow from the kernel layouts.
 static constexpr bool ggml_hrx_tune_valid(const ggml_hrx_tune & t) {
     for (int i = 0; i < GGML_TYPE_COUNT; ++i) {
@@ -19,7 +23,9 @@ static constexpr bool ggml_hrx_tune_valid(const ggml_hrx_tune & t) {
     const bool rms_lanes = t.rms_norm_lanes_max == 16 || t.rms_norm_lanes_max == 32 || t.rms_norm_lanes_max == 64;
     // The rows kernel has at most 8 vectors of 4 values for each lane.
     const bool rms_rows  = t.rms_norm_rows_max <= 2048 && t.rms_norm_rows_max <= 32 * t.rms_norm_lanes_max;
-    return wg_size && concat && stream && rms_rows && rms_lanes;
+    const bool gdn       = ggml_hrx_pow2(t.gated_delta_net_lanes) && t.gated_delta_net_lanes >= 4 &&
+                           t.gated_delta_net_lanes <= 64 && t.gated_delta_net_chains >= 1 && t.gated_delta_net_chains <= 8;
+    return wg_size && concat && stream && rms_rows && rms_lanes && gdn;
 }
 
 // Tuned on gfx1151.
@@ -44,6 +50,8 @@ static constexpr ggml_hrx_tune ggml_hrx_tune_rdna3_5 = [] {
     t.stream_wg_per_cu       = 0;
     t.rms_norm_rows_max      = 2048;
     t.rms_norm_lanes_max     = 64;
+    t.gated_delta_net_lanes  = 4;
+    t.gated_delta_net_chains = 4;
     t.fa_target_workgroups   = 32;
     t.fa_many_tiles          = 64;
     t.fa_long_kv_subblocks   = 64;

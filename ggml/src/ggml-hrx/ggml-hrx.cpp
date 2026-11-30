@@ -614,6 +614,8 @@ static bool ggml_hrx_compute_node(ggml_backend_hrx_context * ctx, const ggml_ten
         case GGML_OP_ROPE:            return ggml_hrx_op_rope(ctx, node);
         case GGML_OP_MUL_MAT:         return ggml_hrx_op_mul_mat(ctx, node);
         case GGML_OP_FLASH_ATTN_EXT:  return ggml_hrx_op_flash_attn_ext(ctx, node);
+        case GGML_OP_SSM_CONV:        return ggml_hrx_op_ssm_conv(ctx, node);
+        case GGML_OP_GATED_DELTA_NET: return ggml_hrx_op_gated_delta_net(ctx, node);
         default:                      return false;
     }
 }
@@ -757,6 +759,8 @@ static bool ggml_backend_hrx_device_supports_op(ggml_backend_dev_t dev, const gg
         case GGML_OP_ROPE:            return ggml_hrx_supports_rope(ctx, op);
         case GGML_OP_MUL_MAT:         return ggml_hrx_supports_mul_mat(ctx, op);
         case GGML_OP_FLASH_ATTN_EXT:  return ggml_hrx_supports_flash_attn_ext(ctx, op);
+        case GGML_OP_SSM_CONV:        return ggml_hrx_supports_ssm_conv(ctx, op);
+        case GGML_OP_GATED_DELTA_NET: return ggml_hrx_supports_gated_delta_net(ctx, op);
         default:                      return false;
     }
 }
