@@ -13691,6 +13691,16 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
         }
     }
 
+    // Multi-column matvec on the K and quantization types of Qwen3.8-27B: K split into several chunks, odd row counts.
+    for (ggml_type type_a : { GGML_TYPE_Q4_K, GGML_TYPE_Q5_K, GGML_TYPE_Q6_K, GGML_TYPE_Q8_0, GGML_TYPE_IQ4_XS,
+                              GGML_TYPE_IQ4_NL, GGML_TYPE_Q3_K, GGML_TYPE_IQ3_S }) {
+        for (int n = 2; n <= 8; ++n) {
+            for (int64_t k : { 5120, 6144, 17408 }) {
+                test_cases.emplace_back(new test_mul_mat(type_a, GGML_TYPE_F32, 133, n, k, { 1, 1 }, { 1, 1 }));
+            }
+        }
+    }
+
     // The SYCL backend picks between one and two output rows per subgroup by row count when there
     // are two destination columns (Q4_K_MMVQ_ROW_PAIR_MIN_NROWS in ggml-sycl/mmvq.cpp). Cover both
     // sides of that boundary, including an odd row count above it for the row-pair tail.

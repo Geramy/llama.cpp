@@ -1,5 +1,6 @@
 #include "ggml-hrx-ops.h"
 
+#include <algorithm>
 #include <climits>
 #include <cstdlib>
 #include <string>
@@ -168,6 +169,51 @@ bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * nod
                         ggml_hrx_mul_mat_use_wmma(node, w, xs);
 
     const int64_t n_batch = x->ne[2] * x->ne[3];
+
+    // For 2 to 8 columns the xk kernel keeps the activations of a K chunk in registers.
+    // K is split into Q chunks of S superblocks. A workgroup has 16 lanes for each superblock of a chunk.
+    const ggml_hrx_mul_mat_xk_tune & xk = ctx->device->tune->mul_mat_xk;
+    if (x->ne[1] >= 2 && x->ne[1] <= 8 && x->ne[1] <= mv.max_cols && xs[0] == 1 && !k_tail &&
+        ggml_hrx_env_i64("GGML_HRX_XK", 1) != 0) {
+        const int64_t n_sb = w->ne[0] / 256;
+        int64_t       slots = 0;
+        for (int64_t s = std::min(n_sb, xk.max_slots); s >= 4; --s) {
+            if (n_sb % s == 0) {
+                slots = s;
+                break;
+            }
+        }
+        if (slots > 0) {
+            const int64_t chunks = n_sb / slots;
+            // The stage holds one value for each row, column and superblock.
+            const int64_t rows = std::min<int64_t>(ggml_hrx_env_i64("GGML_HRX_XK_ROWS", xk.rows), 12288 / (x->ne[1] * n_sb));
+            if (rows >= 1) {
+                ggml_hrx_kernel_desc xdesc;
+                xdesc.file   = "matmul/mul_mat_xk.loom";
+                xdesc.symbol = "ggml_mul_mat_xk";
+                xdesc.libs   = { "motifs/common.loom", "motifs/float.loom", "motifs/iq3_s.loom", "motifs/iq4.loom", "motifs/kq.loom",
+                                 "motifs/q3_k.loom", "motifs/q4_0.loom", "motifs/q6_k.loom", "motifs/q8_0.loom",
+                                 "matmul/lib/mm_core.loom", "matmul/lib/mm_vec.loom" };
+                xdesc.config = {
+                    { "ggml.mul_mat.weight_type", std::to_string(ggml_hrx_mul_mat_weight_type(w->type)) },
+                    { "ggml.mul_mat.xk_cols", std::to_string(x->ne[1]) },
+                    { "ggml.mul_mat.xk_slots", std::to_string(slots) },
+                    { "ggml.mul_mat.xk_chunks", std::to_string(chunks) },
+                    { "ggml.mul_mat.xk_rows", std::to_string(rows) },
+                    { "ggml.mul_mat.xk_depth", std::to_string(xk.depth) },
+                };
+                ggml_hrx_kernel * xkernel = ggml_hrx_get_kernel(ctx->device, xdesc);
+                return ggml_hrx_dispatch(ctx, xkernel, { w->ne[1], n_batch },
+                    {
+                        w->ne[0], w->ne[1], x->ne[1], x->ne[2], x->ne[2] / w->ne[2], x->ne[3] / w->ne[3],
+                        ws[1], ws[2], ws[3], ggml_hrx_mul_mat_weight_span(w),
+                        xs[0], xs[1], xs[2], xs[3], (int64_t) (ggml_nbytes(x) / sizeof(float)),
+                        ds[1], ds[2], ds[3], (int64_t) (ggml_nbytes(node) / sizeof(float)),
+                    },
+                    { w, x, node });
+            }
+        }
+    }
 
 
     // The matrix-op kernels read the input as F16. One pass rounds it for all row tiles.

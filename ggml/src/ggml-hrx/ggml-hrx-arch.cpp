@@ -17,6 +17,10 @@ static constexpr bool ggml_hrx_tune_valid(const ggml_hrx_tune & t) {
             return false;
         }
     }
+    const ggml_hrx_mul_mat_xk_tune & xk = t.mul_mat_xk;
+    if (xk.max_slots < 4 || xk.max_slots > 32 || xk.rows < 1 || xk.rows > 128 || xk.depth < 1 || xk.depth > 4) {
+        return false;
+    }
     const bool wg_size = t.elementwise_wg_size >= 64 && t.elementwise_wg_size <= 1024 && t.elementwise_wg_size % 64 == 0 &&
                          t.norm_wg_size >= 64 && t.norm_wg_size <= 1024 && t.norm_wg_size % 64 == 0;
     const bool stream  = t.stream_wg_per_cu >= 0 && t.stream_wg_per_cu <= 16;
@@ -67,6 +71,7 @@ static constexpr ggml_hrx_tune ggml_hrx_tune_rdna3_5 = [] {
     t.fa_split_waves         = 4;
     t.fa_min_split_subblocks = 8;
     t.fa_max_splits          = 32;
+    t.mul_mat_xk             = { /* .max_slots = */ 24, /* .rows = */ 32, /* .depth = */ 2 };
     return t;
 }();
 

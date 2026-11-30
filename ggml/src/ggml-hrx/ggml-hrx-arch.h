@@ -25,6 +25,13 @@ struct ggml_hrx_mul_mat_vec_tune {
     int64_t split_k;         // Waves that share the K range of one row. Divides rows.
 };
 
+// ggml_mul_mat_xk: matvec for 2 to 8 input columns.
+struct ggml_hrx_mul_mat_xk_tune {
+    int64_t max_slots; // 4 to 32. Superblocks of one K chunk. A workgroup has 16 lanes for each.
+    int64_t rows;      // At most 128. Weight rows of a workgroup. The stage of 12288 values can limit it.
+    int64_t depth;     // At most 4. Pipeline depth of the row passes.
+};
+
 // Op dispatch values for one architecture.
 struct ggml_hrx_tune {
     int nodes_per_submit;   // Nodes between stream flushes.
@@ -60,6 +67,8 @@ struct ggml_hrx_tune {
     int64_t fa_split_waves;
     int64_t fa_min_split_subblocks;
     int64_t fa_max_splits;
+
+    ggml_hrx_mul_mat_xk_tune mul_mat_xk;
 };
 
 struct ggml_hrx_arch {
