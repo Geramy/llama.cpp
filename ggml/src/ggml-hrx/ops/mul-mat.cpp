@@ -13,27 +13,35 @@ static bool ggml_hrx_mul_mat_wmma_arch(const ggml_hrx_device_context * dev) {
 // Weight type config value of kernels/matmul/lib/mm_core.loom. The value is -1 if the type is not supported.
 static int ggml_hrx_mul_mat_weight_type(ggml_type type) {
     switch (type) {
-        case GGML_TYPE_F32:  return 0;
-        case GGML_TYPE_F16:  return 1;
-        case GGML_TYPE_Q4_0: return 2;
-        case GGML_TYPE_BF16: return 3;
-        case GGML_TYPE_Q8_0: return 4;
-        case GGML_TYPE_Q5_K: return 5;
-        case GGML_TYPE_Q6_K: return 6;
-        case GGML_TYPE_Q4_K: return 7;
-        default:             return -1;
+        case GGML_TYPE_F32:    return 0;
+        case GGML_TYPE_F16:    return 1;
+        case GGML_TYPE_Q4_0:   return 2;
+        case GGML_TYPE_BF16:   return 3;
+        case GGML_TYPE_Q8_0:   return 4;
+        case GGML_TYPE_Q5_K:   return 5;
+        case GGML_TYPE_Q6_K:   return 6;
+        case GGML_TYPE_Q4_K:   return 7;
+        case GGML_TYPE_IQ4_XS: return 8;
+        case GGML_TYPE_IQ4_NL: return 9;
+        case GGML_TYPE_Q3_K:   return 10;
+        case GGML_TYPE_IQ3_S:  return 11;
+        default:               return -1;
     }
 }
 
-// Q4_0, Q8_0 and Q6_K blocks have only 2-byte alignment.
+// The blocks of Q4_0, Q8_0, Q6_K, Q3_K and the IQ types have only 2-byte alignment.
 static size_t ggml_hrx_mul_mat_weight_unit(ggml_type type) {
     switch (type) {
         case GGML_TYPE_Q4_K:
-        case GGML_TYPE_Q5_K: return 4;
+        case GGML_TYPE_Q5_K:   return 4;
         case GGML_TYPE_Q4_0:
         case GGML_TYPE_Q8_0:
-        case GGML_TYPE_Q6_K: return 2;
-        default:             return ggml_type_size(type);
+        case GGML_TYPE_Q6_K:
+        case GGML_TYPE_IQ4_XS:
+        case GGML_TYPE_IQ4_NL:
+        case GGML_TYPE_Q3_K:
+        case GGML_TYPE_IQ3_S:  return 2;
+        default:               return ggml_type_size(type);
     }
 }
 
@@ -104,6 +112,10 @@ static bool ggml_hrx_mul_mat_use_wmma(const ggml_tensor * node, const ggml_tenso
         case GGML_TYPE_Q5_K:
         case GGML_TYPE_Q6_K:
         case GGML_TYPE_Q8_0:
+        case GGML_TYPE_IQ4_XS:
+        case GGML_TYPE_IQ4_NL:
+        case GGML_TYPE_Q3_K:
+        case GGML_TYPE_IQ3_S:
             break;
         default:
             return false;
@@ -138,8 +150,8 @@ bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * nod
     ggml_hrx_kernel_desc desc;
     desc.file   = wmma ? "matmul/mul_mat_wmma.loom" : "matmul/mul_mat.loom";
     desc.symbol = wmma ? "ggml_mul_mat_wmma" : vec_xs ? "ggml_mul_mat_vec_xs" : vec ? "ggml_mul_mat_vec" : "ggml_mul_mat_tiled";
-    desc.libs   = { "motifs/common.loom", "motifs/float.loom", "motifs/kq.loom", "motifs/q4_0.loom", "motifs/q6_k.loom",
-                    "motifs/q8_0.loom", "matmul/lib/mm_core.loom", "matmul/lib/mm_vec.loom" };
+    desc.libs   = { "motifs/common.loom", "motifs/float.loom", "motifs/iq3_s.loom", "motifs/iq4.loom", "motifs/kq.loom", "motifs/q3_k.loom",
+                    "motifs/q4_0.loom", "motifs/q6_k.loom", "motifs/q8_0.loom", "matmul/lib/mm_core.loom", "matmul/lib/mm_vec.loom" };
     if (wmma) {
         desc.libs.push_back("matmul/lib/mm_wmma.loom");
         desc.libs.push_back("motifs/wmma.loom");

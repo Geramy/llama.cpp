@@ -96,3 +96,22 @@ template.def<@ggml.mem.halves8_clamped> device @ggml_mem_halves8_clamped(%weight
   %values = vector.load %halves[%clamped] : view<[%extent]xi16> -> vector<8xi16>
   template.return %values : vector<8xi16>
 }
+
+func.def inline @ggml_hrx_pack8_f16(%a: vector<4xf32>, %b: vector<4xf32>) -> (vector<8xf16>) {
+  %values = vector.concat<0> %a, %b : vector<4xf32>, vector<4xf32> -> vector<8xf32>
+  %values_f16 = vector.fptrunc %values : vector<8xf32> to vector<8xf16>
+  func.return %values_f16 : vector<8xf16>
+}
+
+func.def inline @ggml_hrx_offsets16(%part: index) -> (index, index, index, index) {
+  %c4 = index.constant 4 : index
+  %c8 = index.constant 8 : index
+  %c12 = index.constant 12 : index
+  %c16 = index.constant 16 : index
+  %part_in = index.assume %part [range(%part, 0, 15)] : index
+  %o0 = index.mul %part_in, %c16 : index
+  %o1 = index.add %o0, %c4 : index
+  %o2 = index.add %o0, %c8 : index
+  %o3 = index.add %o0, %c12 : index
+  func.return %o0, %o1, %o2, %o3 : index, index, index, index
+}
