@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <cinttypes>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <optional>
@@ -620,6 +622,61 @@ static bool ggml_hrx_compute_node(ggml_backend_hrx_context * ctx, const ggml_ten
     }
 }
 
+// GGML_HRX_PROFILE=1 waits for each node and prints the time of each op shape at exit. The total is not wall time.
+struct ggml_hrx_profile {
+    struct entry {
+        uint64_t count = 0;
+        double   us    = 0;
+        bool     warm  = false;
+    };
+    std::mutex                   mutex;
+    std::map<std::string, entry> table;
+    bool                         enabled = std::getenv("GGML_HRX_PROFILE") != nullptr;
+
+    void add(const ggml_tensor * node, double us) {
+        std::string key = ggml_op_desc(node);
+        if (node->src[0] != nullptr) {
+            key += std::string(" ") + ggml_type_name(node->src[0]->type);
+        }
+        char dims[128];
+        std::snprintf(dims, sizeof(dims), " dst[%lld,%lld,%lld,%lld]", (long long) node->ne[0], (long long) node->ne[1],
+                      (long long) node->ne[2], (long long) node->ne[3]);
+        key += dims;
+        if (node->op == GGML_OP_MUL_MAT) {
+            std::snprintf(dims, sizeof(dims), " k=%lld", (long long) node->src[0]->ne[0]);
+            key += dims;
+        }
+        std::lock_guard<std::mutex> lock(mutex);
+        entry & e = table[key];
+        // The first call of a shape can include the kernel compile.
+        if (e.warm) {
+            e.count++;
+            e.us += us;
+        }
+        e.warm = true;
+    }
+
+    ~ggml_hrx_profile() {
+        if (!enabled) {
+            return;
+        }
+        std::vector<std::pair<std::string, entry>> rows(table.begin(), table.end());
+        std::sort(rows.begin(), rows.end(), [](const auto & a, const auto & b) { return a.second.us > b.second.us; });
+        double total = 0;
+        for (const auto & r : rows) {
+            total += r.second.us;
+        }
+        std::fprintf(stderr, "HRX_PROFILE total %.1f ms\n", total / 1000.0);
+        for (const auto & r : rows) {
+            std::fprintf(stderr, "HRX_PROFILE %9.1f us %5.1f%% n=%-6llu avg %8.1f us  %s\n", r.second.us,
+                         100.0 * r.second.us / total, (unsigned long long) r.second.count, r.second.us / r.second.count,
+                         r.first.c_str());
+        }
+    }
+};
+
+static ggml_hrx_profile g_hrx_profile;
+
 static enum ggml_status ggml_backend_hrx_graph_compute(ggml_backend_t backend, ggml_cgraph * cgraph) {
     auto *                ctx       = (ggml_backend_hrx_context *) backend->context;
     const ggml_hrx_tune * tune      = ctx->device->tune;
@@ -636,9 +693,16 @@ static enum ggml_status ggml_backend_hrx_graph_compute(ggml_backend_t backend, g
         if (ggml_is_empty(node) || ggml_op_is_empty(node->op) || (node->flags & GGML_TENSOR_FLAG_COMPUTE) == 0) {
             continue;
         }
+        const int64_t t_start = g_hrx_profile.enabled ? ggml_time_us() : 0;
         if (!ggml_hrx_compute_node(ctx, node)) {
             GGML_LOG_ERROR("%s: failed to run node %d (%s, %s)\n", __func__, i, ggml_op_desc(node), node->name);
             return GGML_STATUS_FAILED;
+        }
+        if (g_hrx_profile.enabled) {
+            if (!GGML_HRX_CHECK(hrx_stream_synchronize(ctx->stream))) {
+                return GGML_STATUS_FAILED;
+            }
+            g_hrx_profile.add(node, (double) (ggml_time_us() - t_start));
         }
         if (++n_pending >= n_submit) {
             n_pending = 0;
