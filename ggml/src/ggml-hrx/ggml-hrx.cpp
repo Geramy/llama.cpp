@@ -983,13 +983,7 @@ static std::unique_ptr<ggml_hrx_device_context> ggml_hrx_init_device(hrx_device_
     }
     {
         const ggml_hrx_mul_mat_precision_tune & p = ctx->tune->mul_mat_precision;
-        bool mixed = false;
-        for (int t = 0; t < GGML_TYPE_COUNT; ++t) {
-            mixed = mixed || p.prefill_format[t] != p.prefill_format[GGML_TYPE_Q4_K];
-        }
-        GGML_LOG_INFO("ggml_hrx: %s %s: matmul prefill format %s%s, int8 activations vec=%s xk=%s\n", ctx->name.c_str(), info->name,
-                      ggml_hrx_matrix_format_name(p.prefill_format[GGML_TYPE_Q4_K]), mixed ? " (per type)" : "",
-                      p.act_int8_vec ? "on" : "off", p.act_int8_xk ? "on" : "off");
+        GGML_LOG_INFO("ggml_hrx: %s %s: int8 activations vec=%s xk=%s\n", ctx->name.c_str(), info->name, p.act_int8_vec ? "on" : "off", p.act_int8_xk ? "on" : "off");
     }
     return ctx;
 }

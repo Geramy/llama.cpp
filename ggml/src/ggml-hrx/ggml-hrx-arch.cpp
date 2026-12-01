@@ -9,13 +9,7 @@ static constexpr bool ggml_hrx_pow2(int64_t v) {
 }
 
 // The limits follow from the kernel layouts.
-static constexpr bool ggml_hrx_tune_valid(const ggml_hrx_tune & t, uint32_t matrix_formats) {
-    for (int i = 0; i < GGML_TYPE_COUNT; ++i) {
-        const ggml_hrx_matrix_format format = t.mul_mat_precision.prefill_format[i];
-        if ((int) format < 0 || format >= GGML_HRX_MATRIX_FORMAT_COUNT || (matrix_formats & ggml_hrx_matrix_format_bit(format)) == 0) {
-            return false;
-        }
-    }
+static constexpr bool ggml_hrx_tune_valid(const ggml_hrx_tune & t) {
     for (int i = 0; i < GGML_TYPE_COUNT; ++i) {
         const ggml_hrx_mul_mat_vec_tune & mv = t.mul_mat_vec[i];
         if (mv.max_cols < 1 || mv.max_cols > 8 || mv.rows < 1 || mv.rows > 32 || mv.read_ahead_cols < 0 ||
@@ -116,11 +110,6 @@ static constexpr ggml_hrx_tune ggml_hrx_tune_gfx1201 = [] {
     return t;
 }();
 
-// The formats that compile for the matrix-op motifs of each family.
-static constexpr uint32_t GGML_HRX_FORMATS_GFX11 = ggml_hrx_matrix_format_bit(GGML_HRX_MATRIX_FORMAT_F16) | ggml_hrx_matrix_format_bit(GGML_HRX_MATRIX_FORMAT_BF16) |
-                                                   ggml_hrx_matrix_format_bit(GGML_HRX_MATRIX_FORMAT_I8) | ggml_hrx_matrix_format_bit(GGML_HRX_MATRIX_FORMAT_I4);
-static constexpr uint32_t GGML_HRX_FORMATS_GFX12 = GGML_HRX_FORMATS_GFX11 | ggml_hrx_matrix_format_bit(GGML_HRX_MATRIX_FORMAT_FP8) |
-                                                   ggml_hrx_matrix_format_bit(GGML_HRX_MATRIX_FORMAT_BF8);
 
 static constexpr uint32_t GGML_HRX_WG_32BIT = UINT32_MAX;
 // Architected workgroup ids pack y and z into one 32-bit register.
@@ -128,22 +117,22 @@ static constexpr uint32_t GGML_HRX_WG_16BIT = 65536;
 
 static constexpr ggml_hrx_arch ggml_hrx_archs[] = {
     // RDNA3. Untuned.
-    { "gfx1100", "gfx1100", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX11, GGML_HRX_FORMATS_GFX11, GGML_HRX_WG_32BIT, &ggml_hrx_tune_rdna3 },
-    { "gfx1101", "gfx1101", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX11, GGML_HRX_FORMATS_GFX11, GGML_HRX_WG_32BIT, &ggml_hrx_tune_rdna3 },
-    { "gfx1102", "gfx1102", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX11, GGML_HRX_FORMATS_GFX11, GGML_HRX_WG_32BIT, &ggml_hrx_tune_rdna3 },
-    { "gfx1103", "gfx1103", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX11, GGML_HRX_FORMATS_GFX11, GGML_HRX_WG_32BIT, &ggml_hrx_tune_rdna3 },
+    { "gfx1100", "gfx1100", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX11, GGML_HRX_WG_32BIT, &ggml_hrx_tune_rdna3 },
+    { "gfx1101", "gfx1101", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX11, GGML_HRX_WG_32BIT, &ggml_hrx_tune_rdna3 },
+    { "gfx1102", "gfx1102", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX11, GGML_HRX_WG_32BIT, &ggml_hrx_tune_rdna3 },
+    { "gfx1103", "gfx1103", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX11, GGML_HRX_WG_32BIT, &ggml_hrx_tune_rdna3 },
     // RDNA3.5. Only gfx1151 is tuned.
-    { "gfx1150", "gfx1150", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX11, GGML_HRX_FORMATS_GFX11, GGML_HRX_WG_32BIT, &ggml_hrx_tune_rdna3_5 },
-    { "gfx1151", "gfx1151", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX11, GGML_HRX_FORMATS_GFX11, GGML_HRX_WG_32BIT, &ggml_hrx_tune_rdna3_5 },
-    { "gfx1152", "gfx1152", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX11, GGML_HRX_FORMATS_GFX11, GGML_HRX_WG_32BIT, &ggml_hrx_tune_rdna3_5 },
+    { "gfx1150", "gfx1150", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX11, GGML_HRX_WG_32BIT, &ggml_hrx_tune_rdna3_5 },
+    { "gfx1151", "gfx1151", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX11, GGML_HRX_WG_32BIT, &ggml_hrx_tune_rdna3_5 },
+    { "gfx1152", "gfx1152", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX11, GGML_HRX_WG_32BIT, &ggml_hrx_tune_rdna3_5 },
     // RDNA4. Only gfx1201 is tuned.
-    { "gfx1200", "gfx1200", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX12, GGML_HRX_FORMATS_GFX12, GGML_HRX_WG_16BIT, &ggml_hrx_tune_rdna4 },
-    { "gfx1201", "gfx1201", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX12, GGML_HRX_FORMATS_GFX12, GGML_HRX_WG_16BIT, &ggml_hrx_tune_gfx1201 },
+    { "gfx1200", "gfx1200", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX12, GGML_HRX_WG_16BIT, &ggml_hrx_tune_rdna4 },
+    { "gfx1201", "gfx1201", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX12, GGML_HRX_WG_16BIT, &ggml_hrx_tune_gfx1201 },
 };
 
 static constexpr bool ggml_hrx_archs_valid() {
     for (const ggml_hrx_arch & arch : ggml_hrx_archs) {
-        if (!ggml_hrx_tune_valid(*arch.tune, arch.matrix_formats)) {
+        if (!ggml_hrx_tune_valid(*arch.tune)) {
             return false;
         }
     }
@@ -158,10 +147,4 @@ const ggml_hrx_arch * ggml_hrx_arch_find(const char * name) {
         }
     }
     return nullptr;
-}
-
-static const char * const ggml_hrx_matrix_format_names[GGML_HRX_MATRIX_FORMAT_COUNT] = { "f16", "bf16", "fp8", "bf8", "i8", "i4" };
-
-const char * ggml_hrx_matrix_format_name(ggml_hrx_matrix_format format) {
-    return ggml_hrx_matrix_format_names[format];
 }
