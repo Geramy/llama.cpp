@@ -146,6 +146,15 @@ inline constexpr const char * flash_attn_ext_f32_f16_wmma = ggml_hrx_symbol_flas
 // flash_attn/flash_attn_ext_reduce_f32.loom
 inline constexpr const char * flash_attn_ext_reduce_f32 = ggml_hrx_symbol_flash_attn_ext_reduce_f32;
 
+// gated_delta_net/gated_delta_net_f32.loom
+inline constexpr const char * gated_delta_net_f32 = ggml_hrx_symbol_gated_delta_net_f32;
+
+// ssm_conv/ssm_conv_f32.loom
+inline constexpr const char * ssm_conv_f32 = ggml_hrx_symbol_ssm_conv_f32;
+
+// ssm_conv/ssm_conv_f32.loom
+inline constexpr const char * ssm_conv_f32_tiled = ggml_hrx_symbol_ssm_conv_f32_tiled;
+
 } // namespace ggml_hrx_kernels
 
 // The target records of each device architecture: @ggml_wave32, @ggml_wave64, @ggml_gfx11 and @ggml_gfx12.
