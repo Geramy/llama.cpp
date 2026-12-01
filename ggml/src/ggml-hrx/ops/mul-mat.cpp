@@ -160,11 +160,11 @@ bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * nod
     const int64_t n_batch = x->ne[2] * x->ne[3];
 
     // Q4_K with 3 to 8 columns: the activations go to int8 blocks and the kernel uses integer dot products.
-    if (w->type == GGML_TYPE_Q4_K && x->ne[1] >= ggml_hrx_env_i64("GGML_HRX_XK8_MIN", ctx->device->tune->mul_mat_xk.int8_min_cols) &&
+    if (w->type == GGML_TYPE_Q4_K && ctx->device->tune->mul_mat_precision.act_int8_xk && x->ne[1] >= ctx->device->tune->mul_mat_xk.int8_min_cols &&
         x->ne[1] <= 8 && x->ne[1] <= mv.max_cols && xs[0] == 1 && !k_tail) {
         const int64_t n_sb = w->ne[0] / 256;
         int64_t       slots = 0;
-        for (int64_t s = std::min<int64_t>(n_sb, ggml_hrx_env_i64("GGML_HRX_XK8_SLOTS", ctx->device->tune->mul_mat_xk.int8_slots)); s >= 4; --s) {
+        for (int64_t s = std::min<int64_t>(n_sb, ctx->device->tune->mul_mat_xk.int8_slots); s >= 4; --s) {
             if (n_sb % s == 0) {
                 slots = s;
                 break;
@@ -172,7 +172,7 @@ bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * nod
         }
         const int64_t rows_q = x->ne[1] * n_batch;
         const int64_t nb     = w->ne[0] / 32;
-        const int64_t rows   = std::min<int64_t>(ggml_hrx_env_i64("GGML_HRX_XK8_ROWS", ctx->device->tune->mul_mat_xk.int8_rows), 12288 / (x->ne[1] * n_sb));
+        const int64_t rows   = std::min<int64_t>(ctx->device->tune->mul_mat_xk.int8_rows, 12288 / (x->ne[1] * n_sb));
         if (slots > 0 && rows >= 1 && rows_q * w->ne[0] + 8 * rows_q * nb < INT_MAX) {
             const ggml_tensor * q8 = ggml_hrx_scratch(ctx, (size_t) (rows_q * w->ne[0] + 8 * rows_q * nb));
             if (q8 == nullptr) {
@@ -188,9 +188,6 @@ bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * nod
                     { n_thr, w->ne[0], x->ne[1], x->ne[2], xs[1], xs[2], xs[3], (int64_t) (ggml_nbytes(x) / sizeof(float)), rows_q },
                     { x, q8 })) {
                 return false;
-            }
-            if (ggml_hrx_env_i64("GGML_HRX_XK8_DBG", 0) == 1) {
-                return true;
             }
             ggml_hrx_kernel_desc xdesc;
             xdesc.file   = "matmul/mul_mat_xk8.loom";
@@ -221,11 +218,10 @@ bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * nod
     // For 2 to 8 columns the xk kernel keeps the activations of a K chunk in registers.
     // K is split into Q chunks of S superblocks. A workgroup has 16 lanes for each superblock of a chunk.
     const ggml_hrx_mul_mat_xk_tune & xk = ctx->device->tune->mul_mat_xk;
-    if (x->ne[1] >= 2 && x->ne[1] <= 8 && x->ne[1] <= mv.max_cols && xs[0] == 1 && !k_tail &&
-        ggml_hrx_env_i64("GGML_HRX_XK", 1) != 0) {
+    if (x->ne[1] >= 2 && x->ne[1] <= 8 && x->ne[1] <= mv.max_cols && xs[0] == 1 && !k_tail) {
         const int64_t n_sb = w->ne[0] / 256;
         int64_t       slots = 0;
-        for (int64_t s = std::min(n_sb, ggml_hrx_env_i64("GGML_HRX_XK_SLOTS", xk.max_slots)); s >= 4; --s) {
+        for (int64_t s = std::min(n_sb, xk.max_slots); s >= 4; --s) {
             if (n_sb % s == 0) {
                 slots = s;
                 break;
@@ -234,7 +230,7 @@ bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * nod
         if (slots > 0) {
             const int64_t chunks = n_sb / slots;
             // The stage holds one value for each row, column and superblock.
-            const int64_t rows = std::min<int64_t>(ggml_hrx_env_i64("GGML_HRX_XK_ROWS", xk.rows), 12288 / (x->ne[1] * n_sb));
+            const int64_t rows = std::min<int64_t>(xk.rows, 12288 / (x->ne[1] * n_sb));
             if (rows >= 1) {
                 ggml_hrx_kernel_desc xdesc;
                 xdesc.file   = "matmul/mul_mat_xk.loom";
@@ -249,7 +245,7 @@ bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * nod
                     { "ggml.mul_mat.xk_chunks", std::to_string(chunks) },
                     { "ggml.mul_mat.xk_rows", std::to_string(rows) },
                     { "ggml.mul_mat.xk_stage", std::to_string(rows * x->ne[1] * n_sb) },
-                    { "ggml.mul_mat.xk_depth", std::to_string(ggml_hrx_env_i64("GGML_HRX_XK_DEPTH", xk.depth)) },
+                    { "ggml.mul_mat.xk_depth", std::to_string(xk.depth) },
                 };
                 ggml_hrx_kernel * xkernel = ggml_hrx_get_kernel(ctx->device, xdesc);
                 return ggml_hrx_dispatch(ctx, xkernel, { w->ne[1], n_batch },
