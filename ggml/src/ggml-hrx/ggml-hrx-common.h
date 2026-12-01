@@ -151,3 +151,9 @@ inline int64_t ggml_hrx_stream_groups(const ggml_hrx_device_context * dev, int64
     const int64_t limit     = dev->tune->stream_wg_per_cu * dev->n_cu;
     return limit > 0 ? std::min((n + per_group - 1) / per_group, limit) : 0;
 }
+
+// Value of an environment variable for experiments, or def if it is not set.
+inline int64_t ggml_hrx_env_i64(const char * name, int64_t def) {
+    const char * v = std::getenv(name);
+    return v != nullptr && *v != '\0' ? std::strtoll(v, nullptr, 10) : def;
+}
