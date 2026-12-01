@@ -316,12 +316,16 @@ bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * nod
     }
     ggml_hrx_kernel_desc desc;
     const int64_t wide_min = ggml_hrx_env_i64("GGML_HRX_WMMA_WIDE_MIN", ctx->device->tune->mul_mat_wmma_wide_min_cols);
-    const bool    wide     = wmma && x->ne[1] >= wide_min;
+    // A tile that leaves compute units without a workgroup is replaced by a narrower tile.
+    const int64_t row_tiles = (w->ne[1] + 127) / 128;
+    const int64_t n_cu      = ggml_hrx_env_i64("GGML_HRX_WMMA_FILL_CU", 1) != 0 ? ctx->device->n_cu : 0;
+    const bool    wide     = wmma && x->ne[1] >= wide_min && row_tiles * ((x->ne[1] + 127) / 128) * n_batch >= n_cu;
     if (wmma && ggml_hrx_mul_mat_wmma_format(ctx->device, w->type) != GGML_HRX_MATRIX_FORMAT_F16) {
         return false;
     }
     desc.file   = wmma ? "matmul/mul_mat_wmma.loom" : "matmul/mul_mat.loom";
-    const bool c256 = wide && ggml_hrx_env_i64("GGML_HRX_WMMA_C256", ctx->device->tune->mul_mat_wmma_c256) != 0 && x->ne[1] >= 256;
+    const bool c256 = wide && ggml_hrx_env_i64("GGML_HRX_WMMA_C256", ctx->device->tune->mul_mat_wmma_c256) != 0 && x->ne[1] >= 256 &&
+                      row_tiles * ((x->ne[1] + 255) / 256) * n_batch >= n_cu;
     // The decode kernels read one input column.
     const bool sk = vec && x->ne[1] == 1 && w->ne[1] <= mv.split_rows;
     const bool mr = vec && !sk && x->ne[1] == 1 && mv.rows_per_wave > 1;
