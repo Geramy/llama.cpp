@@ -30,6 +30,10 @@ struct ggml_hrx_mul_mat_xk_tune {
     int64_t max_slots; // 4 to 32. Superblocks of one K chunk. A workgroup has 16 lanes for each.
     int64_t rows;      // At most 128. Weight rows of a workgroup. The stage of 12288 values can limit it.
     int64_t depth;     // At most 4. Pipeline depth of the row passes.
+    // Integer dot kernels (int8 activations). int8_min_cols 9 or more turns them off.
+    int64_t int8_min_cols; // 2 to 9.
+    int64_t int8_slots;    // 4 to 64, at most 8 lanes of 256 per workgroup: superblocks of one K chunk.
+    int64_t int8_rows;     // At most 128. Weight rows of a workgroup.
 };
 
 // Op dispatch values for one architecture.

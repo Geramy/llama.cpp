@@ -18,7 +18,8 @@ static constexpr bool ggml_hrx_tune_valid(const ggml_hrx_tune & t) {
         }
     }
     const ggml_hrx_mul_mat_xk_tune & xk = t.mul_mat_xk;
-    if (xk.max_slots < 4 || xk.max_slots > 32 || xk.rows < 1 || xk.rows > 128 || xk.depth < 1 || xk.depth > 4) {
+    if (xk.max_slots < 4 || xk.max_slots > 32 || xk.rows < 1 || xk.rows > 128 || xk.depth < 1 || xk.depth > 4 || xk.int8_min_cols < 2 || xk.int8_min_cols > 9 || xk.int8_slots < 4 ||
+        xk.int8_slots > 64 || xk.int8_rows < 1 || xk.int8_rows > 128) {
         return false;
     }
     if (t.soft_max_values_per_lane < 1) {
@@ -76,7 +77,8 @@ static constexpr ggml_hrx_tune ggml_hrx_tune_rdna3_5 = [] {
     t.fa_split_waves         = 4;
     t.fa_min_split_subblocks = 8;
     t.fa_max_splits          = 32;
-    t.mul_mat_xk             = { /* .max_slots = */ 24, /* .rows = */ 24, /* .depth = */ 2 };
+    t.mul_mat_xk             = { /* .max_slots = */ 24, /* .rows = */ 24, /* .depth = */ 2,
+                           /* .int8_min_cols = */ 5, /* .int8_slots = */ 32, /* .int8_rows = */ 16 };
     t.soft_max_values_per_lane = 8;
     return t;
 }();
@@ -99,6 +101,7 @@ static constexpr ggml_hrx_tune ggml_hrx_tune_gfx1201 = [] {
     // 4 workgroups of 256 lanes for each CU use half of the slots.
     t.stream_wg_per_cu = 4;
     t.mul_mat_xk.rows  = 16;
+    t.mul_mat_xk.int8_min_cols = 3;
     return t;
 }();
 
