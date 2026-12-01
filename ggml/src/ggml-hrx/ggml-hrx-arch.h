@@ -25,7 +25,7 @@ static constexpr uint32_t ggml_hrx_matrix_format_bit(ggml_hrx_matrix_format f) {
     return 1u << (unsigned) f;
 }
 
-// Precision choices. Env GGML_HRX_MM_FORMAT and GGML_HRX_MM_ACT_I8 override them (ggml_hrx_tune_apply_env).
+// Precision choices. Only the tune of the architecture sets them.
 struct ggml_hrx_mul_mat_precision_tune {
     // Index: the weight tensor type. The element format of the matrix-op prefill matmul. A type without a kernel in the format uses F16.
     ggml_hrx_matrix_format prefill_format[GGML_TYPE_COUNT];
@@ -75,9 +75,9 @@ struct ggml_hrx_tune {
     // At most 16. Workgroup limit for each CU of the grid-stride copy kernel. 0 disables this kernel.
     int64_t stream_wg_per_cu;
 
-    // Prefill matmul: the 128-column tile kernel runs for at least this many input columns. Env GGML_HRX_WMMA_WIDE_MIN.
+    // Prefill matmul: the 128-column tile kernel runs for at least this many input columns.
     int64_t mul_mat_wmma_wide_min_cols;
-    // Wide tile with 256 columns and 16 waves. Env GGML_HRX_WMMA_C256.
+    // Wide tile with 256 columns and 16 waves.
     int64_t mul_mat_wmma_c256;
 
     int64_t rms_norm_rows_max;  // At most 2048.
@@ -118,7 +118,3 @@ struct ggml_hrx_arch {
 const ggml_hrx_arch * ggml_hrx_arch_find(const char * name);
 
 const char * ggml_hrx_matrix_format_name(ggml_hrx_matrix_format format);
-
-// Applies GGML_HRX_MM_FORMAT and GGML_HRX_MM_ACT_I8 to a copy of the tune of the architecture.
-// A format that is not in arch.matrix_formats is rejected with one warning.
-void ggml_hrx_tune_apply_env(const ggml_hrx_arch & arch, ggml_hrx_tune * tune);

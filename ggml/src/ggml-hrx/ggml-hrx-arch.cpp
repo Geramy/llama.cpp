@@ -2,11 +2,7 @@
 
 #include "ggml-impl.h"
 
-#include <cctype>
-#include <cstdlib>
 #include <cstring>
-#include <string>
-#include <vector>
 
 static constexpr bool ggml_hrx_pow2(int64_t v) {
     return v > 0 && (v & (v - 1)) == 0;
@@ -167,97 +163,4 @@ static const char * const ggml_hrx_matrix_format_names[GGML_HRX_MATRIX_FORMAT_CO
 
 const char * ggml_hrx_matrix_format_name(ggml_hrx_matrix_format format) {
     return ggml_hrx_matrix_format_names[format];
-}
-
-static bool ggml_hrx_str_ieq(const std::string & a, const char * b) {
-    if (a.size() != std::strlen(b)) {
-        return false;
-    }
-    for (size_t i = 0; i < a.size(); ++i) {
-        if (std::tolower((unsigned char) a[i]) != std::tolower((unsigned char) b[i])) {
-            return false;
-        }
-    }
-    return true;
-}
-
-static std::vector<std::string> ggml_hrx_split_list(const char * s) {
-    std::vector<std::string> out;
-    std::string              item;
-    for (; *s != '\0'; ++s) {
-        if (*s == ',') {
-            out.push_back(item);
-            item.clear();
-        } else {
-            item += *s;
-        }
-    }
-    out.push_back(item);
-    return out;
-}
-
-// GGML_HRX_MM_FORMAT is a list of items. An item is a format name for all weight types or type=format for one type.
-static void ggml_hrx_apply_env_format(const ggml_hrx_arch & arch, ggml_hrx_tune * tune) {
-    const char * env = std::getenv("GGML_HRX_MM_FORMAT");
-    if (env == nullptr || env[0] == '\0') {
-        return;
-    }
-    for (const std::string & item : ggml_hrx_split_list(env)) {
-        const size_t eq = item.find('=');
-        const std::string fname = eq == std::string::npos ? item : item.substr(eq + 1);
-        int format = -1;
-        for (int f = 0; f < GGML_HRX_MATRIX_FORMAT_COUNT; ++f) {
-            if (ggml_hrx_str_ieq(fname, ggml_hrx_matrix_format_names[f])) {
-                format = f;
-            }
-        }
-        if (format < 0) {
-            GGML_LOG_WARN("ggml_hrx: GGML_HRX_MM_FORMAT: unknown format '%s'\n", fname.c_str());
-            continue;
-        }
-        if ((arch.matrix_formats & ggml_hrx_matrix_format_bit((ggml_hrx_matrix_format) format)) == 0) {
-            GGML_LOG_WARN("ggml_hrx: GGML_HRX_MM_FORMAT: %s has no %s matrix ops, the tune value stays\n", arch.name, fname.c_str());
-            continue;
-        }
-        bool found = eq == std::string::npos;
-        for (int t = 0; t < GGML_TYPE_COUNT; ++t) {
-            if (eq == std::string::npos) {
-                tune->mul_mat_precision.prefill_format[t] = (ggml_hrx_matrix_format) format;
-            } else if (ggml_hrx_str_ieq(item.substr(0, eq), ggml_type_name((ggml_type) t))) {
-                tune->mul_mat_precision.prefill_format[t] = (ggml_hrx_matrix_format) format;
-                found = true;
-            }
-        }
-        if (!found) {
-            GGML_LOG_WARN("ggml_hrx: GGML_HRX_MM_FORMAT: unknown type in '%s'\n", item.c_str());
-        }
-    }
-}
-
-// GGML_HRX_MM_ACT_I8 is 0, 1 or a list of vec and xk.
-static void ggml_hrx_apply_env_act_i8(ggml_hrx_tune * tune) {
-    const char * env = std::getenv("GGML_HRX_MM_ACT_I8");
-    if (env == nullptr || env[0] == '\0') {
-        return;
-    }
-    bool vec = false;
-    bool xk  = false;
-    for (const std::string & item : ggml_hrx_split_list(env)) {
-        if (item == "1") {
-            vec = xk = true;
-        } else if (ggml_hrx_str_ieq(item, "vec")) {
-            vec = true;
-        } else if (ggml_hrx_str_ieq(item, "xk")) {
-            xk = true;
-        } else if (item != "0") {
-            GGML_LOG_WARN("ggml_hrx: GGML_HRX_MM_ACT_I8: unknown item '%s'\n", item.c_str());
-        }
-    }
-    tune->mul_mat_precision.act_int8_vec = vec;
-    tune->mul_mat_precision.act_int8_xk  = xk;
-}
-
-void ggml_hrx_tune_apply_env(const ggml_hrx_arch & arch, ggml_hrx_tune * tune) {
-    ggml_hrx_apply_env_format(arch, tune);
-    ggml_hrx_apply_env_act_i8(tune);
 }

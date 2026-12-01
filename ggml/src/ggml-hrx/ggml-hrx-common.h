@@ -54,7 +54,6 @@ struct ggml_hrx_device_context {
 
     const ggml_hrx_arch * arch = nullptr;
     const ggml_hrx_tune * tune = nullptr;
-    ggml_hrx_tune         tune_effective = {}; // The tune of the architecture with the env overrides. tune points here.
 
     hrx_device_t device         = nullptr;
     hrx_queue_t  transfer_queue = nullptr;

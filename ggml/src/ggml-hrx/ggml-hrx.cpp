@@ -959,9 +959,7 @@ static std::unique_ptr<ggml_hrx_device_context> ggml_hrx_init_device(hrx_device_
     auto ctx    = std::make_unique<ggml_hrx_device_context>();
     ctx->device = device;
     ctx->arch   = info;
-    ctx->tune_effective = *info->tune;
-    ggml_hrx_tune_apply_env(*info, &ctx->tune_effective);
-    ctx->tune   = &ctx->tune_effective;
+    ctx->tune   = info->tune;
     ctx->name   = GGML_HRX_NAME + std::to_string(index);
     ctx->index  = index;
     ctx->description = *name + " (" + *arch + ")";
