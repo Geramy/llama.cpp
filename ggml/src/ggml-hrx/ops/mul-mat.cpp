@@ -100,6 +100,20 @@ bool ggml_hrx_supports_mul_mat(const ggml_hrx_device_context * dev, const ggml_t
     return ggml_nbytes(w) <= INT_MAX && ggml_nbytes(x) <= INT_MAX && ggml_nbytes(op) <= INT_MAX;
 }
 
+// The integer dot kernels for 2 to 8 columns (matmul/mul_mat_xk8.loom).
+static const char * ggml_hrx_mul_mat_xk8_symbol(ggml_type type) {
+    switch (type) {
+        case GGML_TYPE_Q4_K:   return "ggml_mul_mat_xk8_q4_k";
+        case GGML_TYPE_Q5_K:   return "ggml_mul_mat_xk8_q5_k";
+        case GGML_TYPE_Q6_K:   return "ggml_mul_mat_xk8_q6_k";
+        case GGML_TYPE_Q8_0:   return "ggml_mul_mat_xk8_q8_0";
+        case GGML_TYPE_IQ4_XS: return "ggml_mul_mat_xk8_iq4_xs";
+        case GGML_TYPE_IQ4_NL: return "ggml_mul_mat_xk8_iq4_nl";
+        case GGML_TYPE_Q3_K:   return "ggml_mul_mat_xk8_q3_k";
+        default:               return nullptr;
+    }
+}
+
 // The matrix-op kernel needs K in steps of 32 and contiguous input rows.
 // It converts src1 to F16. The src1 precision request must allow this.
 static bool ggml_hrx_mul_mat_use_wmma(const ggml_tensor * node, const ggml_tensor * w, const int64_t xs[GGML_MAX_DIMS]) {
@@ -169,7 +183,7 @@ bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * nod
     const int64_t n_batch = x->ne[2] * x->ne[3];
 
     // Q4_K with 3 to 8 columns: the activations go to int8 blocks and the kernel uses integer dot products.
-    if ((w->type == GGML_TYPE_Q4_K || w->type == GGML_TYPE_Q5_K || w->type == GGML_TYPE_IQ4_XS || w->type == GGML_TYPE_Q6_K) && ctx->device->tune->mul_mat_precision.act_int8_xk && x->ne[1] >= ctx->device->tune->mul_mat_xk.int8_min_cols &&
+    if (ggml_hrx_mul_mat_xk8_symbol(w->type) != nullptr && ctx->device->tune->mul_mat_precision.act_int8_xk && x->ne[1] >= ctx->device->tune->mul_mat_xk.int8_min_cols &&
         x->ne[1] <= 8 && x->ne[1] <= mv.max_cols && xs[0] == 1 && !k_tail) {
         const int64_t n_sb = w->ne[0] / 256;
         int64_t       slots = 0;
@@ -200,7 +214,7 @@ bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * nod
             }
             ggml_hrx_kernel_desc xdesc;
             xdesc.file   = "matmul/mul_mat_xk8.loom";
-            xdesc.symbol = w->type == GGML_TYPE_Q4_K ? "ggml_mul_mat_xk8_q4_k" : w->type == GGML_TYPE_Q5_K ? "ggml_mul_mat_xk8_q5_k" : w->type == GGML_TYPE_Q6_K ? "ggml_mul_mat_xk8_q6_k" : "ggml_mul_mat_xk8_iq4_xs";
+            xdesc.symbol = ggml_hrx_mul_mat_xk8_symbol(w->type);
             xdesc.libs   = { "motifs/common.loom", "motifs/float.loom", "motifs/iq3_s.loom", "motifs/iq4.loom", "motifs/kq.loom",
                              "motifs/q3_k.loom", "motifs/q4_0.loom", "motifs/q6_k.loom", "motifs/q8_0.loom",
                              "matmul/lib/mm_core.loom", "matmul/lib/mm_vec.loom" };

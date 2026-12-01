@@ -86,7 +86,7 @@ static constexpr ggml_hrx_tune ggml_hrx_tune_rdna3_5 = [] {
     t.fa_min_split_subblocks = 8;
     t.fa_max_splits          = 32;
     t.mul_mat_xk             = { /* .max_slots = */ 24, /* .rows = */ 24, /* .depth = */ 2,
-                           /* .int8_min_cols = */ 5, /* .int8_slots = */ 32, /* .int8_rows = */ 16 };
+                           /* .int8_min_cols = */ 4, /* .int8_slots = */ 32, /* .int8_rows = */ 16 };
     t.mul_mat_precision.act_int8_xk = true;
     t.soft_max_values_per_lane = 8;
     return t;
