@@ -326,7 +326,7 @@ bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * nod
     const bool sk = vec && x->ne[1] == 1 && w->ne[1] <= mv.split_rows;
     const bool mr = vec && !sk && x->ne[1] == 1 && mv.rows_per_wave > 1;
     const bool q8 = mr && ggml_hrx_env_i64("GGML_HRX_MV_INT8", mv.int8_act) != 0 &&
-                    (w->type == GGML_TYPE_Q4_K || w->type == GGML_TYPE_Q5_K) && w->ne[0] % 512 == 0;
+                    (w->type == GGML_TYPE_Q4_K || w->type == GGML_TYPE_Q5_K || (w->type == GGML_TYPE_IQ4_XS && ggml_hrx_env_i64("GGML_HRX_MV_INT8", mv.int8_act) == 2)) && w->ne[0] % 512 == 0;
     desc.symbol = c256 ? "ggml_mul_mat_wmma256c" : wide ? "ggml_mul_mat_wmma128" : wmma ? "ggml_mul_mat_wmma" : vec_xs ? "ggml_mul_mat_vec_xs" : sk ? "ggml_mul_mat_vec_sk" : mr ? "ggml_mul_mat_vec_mr" : vec ? "ggml_mul_mat_vec" : "ggml_mul_mat_tiled";
     desc.libs   = { "motifs/common.loom", "motifs/float.loom", "motifs/iq3_s.loom", "motifs/iq4.loom", "motifs/kq.loom", "motifs/q3_k.loom",
                     "motifs/q4_0.loom", "motifs/q6_k.loom", "motifs/q8_0.loom", "matmul/lib/mm_core.loom", "matmul/lib/mm_vec.loom" };
@@ -361,21 +361,32 @@ bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * nod
         const int64_t k      = w->ne[0];
         const int64_t nb     = k / 32;
         const int64_t rows_q = n_batch;
-        const ggml_tensor * xq = ggml_hrx_scratch(ctx, (size_t) (rows_q * k + 8 * rows_q * nb));
+        const uint64_t      uses0 = ctx->scratch_uses;
+        const ggml_tensor * xq    = ggml_hrx_scratch(ctx, (size_t) (rows_q * k + 8 * rows_q * nb));
         if (xq == nullptr) {
             return false;
         }
-        ggml_hrx_kernel_desc qdesc;
-        qdesc.file   = "matmul/q8_act.loom";
-        qdesc.symbol = "ggml_q8_act_quantize";
-        qdesc.config.push_back(ggml_hrx_elementwise_wg_config(ctx->device));
-        ggml_hrx_kernel * qkernel = ggml_hrx_get_kernel(ctx->device, qdesc);
-        const int64_t     n_thr   = rows_q * nb * 4;
-        if (!ggml_hrx_dispatch(ctx, qkernel, { n_thr },
-                { n_thr, k, x->ne[1], x->ne[2], xs[1], xs[2], xs[3], (int64_t) (ggml_nbytes(x) / sizeof(float)), rows_q },
-                { x, xq })) {
-            return false;
+        const bool reuse = ctx->q8_valid && ctx->q8_src == x->data && ctx->q8_data == xq->data && ctx->q8_k == k &&
+                           ctx->q8_rows == rows_q && ctx->q8_epoch == uses0;
+        if (!reuse) {
+            ggml_hrx_kernel_desc qdesc;
+            qdesc.file   = "matmul/q8_act.loom";
+            qdesc.symbol = "ggml_q8_act_quantize";
+            qdesc.config.push_back(ggml_hrx_elementwise_wg_config(ctx->device));
+            ggml_hrx_kernel * qkernel = ggml_hrx_get_kernel(ctx->device, qdesc);
+            const int64_t     n_thr   = rows_q * nb * 4;
+            if (!ggml_hrx_dispatch(ctx, qkernel, { n_thr },
+                    { n_thr, k, x->ne[1], x->ne[2], xs[1], xs[2], xs[3], (int64_t) (ggml_nbytes(x) / sizeof(float)), rows_q },
+                    { x, xq })) {
+                return false;
+            }
         }
+        ctx->q8_valid = true;
+        ctx->q8_src   = x->data;
+        ctx->q8_data  = xq->data;
+        ctx->q8_k     = k;
+        ctx->q8_rows  = rows_q;
+        ctx->q8_epoch = ctx->scratch_uses;
         x_bind     = xq;
         x_span_arg = rows_q;
         desc.file   = "matmul/mul_mat_q8.loom";

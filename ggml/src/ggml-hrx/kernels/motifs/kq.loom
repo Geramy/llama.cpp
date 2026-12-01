@@ -332,15 +332,15 @@ func.def inline @ggml_kq_dotq16(%is_q5k: i1, %weight: buffer, %sb_byte: offset, 
   func.return %res : f32
 }
 
-template.decl @ggml.weight.dotq16(%wtype: index, %weight: buffer, %sb_byte: offset, %part: index, %xlo: vector<8xi8>, %xhi: vector<8xi8>, %xdl: f32, %xdh: f32, %sql: f32, %sqh: f32, %acc: f32) -> (f32)
+template.decl @ggml.weight.dotq16(%wtype: index, %weight: buffer, %lut: buffer, %sb_byte: offset, %part: index, %xlo: vector<8xi8>, %xhi: vector<8xi8>, %xdl: f32, %xdh: f32, %sql: f32, %sqh: f32, %acc: f32) -> (f32)
 
-template.def<@ggml.weight.dotq16> device @ggml_q4_k_dotq16(%wtype: index, %weight: buffer, %sb_byte: offset, %part: index, %xlo: vector<8xi8>, %xhi: vector<8xi8>, %xdl: f32, %xdh: f32, %sql: f32, %sqh: f32, %acc: f32) -> (f32) where [eq(%wtype, 7)] {
+template.def<@ggml.weight.dotq16> device @ggml_q4_k_dotq16(%wtype: index, %weight: buffer, %lut: buffer, %sb_byte: offset, %part: index, %xlo: vector<8xi8>, %xhi: vector<8xi8>, %xdl: f32, %xdh: f32, %sql: f32, %sqh: f32, %acc: f32) -> (f32) where [eq(%wtype, 7)] {
   %is_q5k = scalar.constant false : i1
   %r = func.call @ggml_kq_dotq16(%is_q5k, %weight, %sb_byte, %part, %xlo, %xhi, %xdl, %xdh, %sql, %sqh, %acc) : (i1, buffer, offset, index, vector<8xi8>, vector<8xi8>, f32, f32, f32, f32, f32) -> (f32)
   template.return %r : f32
 }
 
-template.def<@ggml.weight.dotq16> device @ggml_q5_k_dotq16(%wtype: index, %weight: buffer, %sb_byte: offset, %part: index, %xlo: vector<8xi8>, %xhi: vector<8xi8>, %xdl: f32, %xdh: f32, %sql: f32, %sqh: f32, %acc: f32) -> (f32) where [eq(%wtype, 5)] {
+template.def<@ggml.weight.dotq16> device @ggml_q5_k_dotq16(%wtype: index, %weight: buffer, %lut: buffer, %sb_byte: offset, %part: index, %xlo: vector<8xi8>, %xhi: vector<8xi8>, %xdl: f32, %xdh: f32, %sql: f32, %sqh: f32, %acc: f32) -> (f32) where [eq(%wtype, 5)] {
   %is_q5k = scalar.constant true : i1
   %r = func.call @ggml_kq_dotq16(%is_q5k, %weight, %sb_byte, %part, %xlo, %xhi, %xdl, %xdh, %sql, %sqh, %acc) : (i1, buffer, offset, index, vector<8xi8>, vector<8xi8>, f32, f32, f32, f32, f32) -> (f32)
   template.return %r : f32

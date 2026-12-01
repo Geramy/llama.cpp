@@ -14,7 +14,9 @@ template.decl @ggml.weight.offsets16(%wtype: index, %part: index) -> (index, ind
 
 template.decl @ggml.weight.superblock(%wtype: index) -> (offset, offset, index)
 
-template.decl @ggml.weight.dotq16(%wtype: index, %weight: buffer, %sb_byte: offset, %part: index, %xlo: vector<8xi8>, %xhi: vector<8xi8>, %xdl: f32, %xdh: f32, %sql: f32, %sqh: f32, %acc: f32) -> (f32)
+template.decl @ggml.weight.dotq16(%wtype: index, %weight: buffer, %lut: buffer, %sb_byte: offset, %part: index, %xlo: vector<8xi8>, %xhi: vector<8xi8>, %xdl: f32, %xdh: f32, %sql: f32, %sqh: f32, %acc: f32) -> (f32)
+
+func.decl @ggml_iq4_lut_init_i32(%lut: buffer, %t: index, %enable: i1)
 
 func.decl @ggml_hrx_mm_store(%dst: buffer, %d_span: index, %index: index, %value: f32)
 
@@ -126,6 +128,12 @@ kernel.def target(@ggml_wave32) export("ggml_mul_mat_vec_mq") @ggml_mul_mat_vec_
   %cl2 = index.min %row2, %last_row : index
   %cl3 = index.min %row3, %last_row : index
   %weight_noalias, %input_noalias, %dst_noalias = buffer.assume.noalias %weight, %input, %dst : buffer, buffer, buffer
+  %lut_bytes = index.constant 2048 : offset
+  %lut = buffer.alloca<workgroup> align(16) %lut_bytes : buffer
+  %lut_c8 = index.constant 8 : index
+  %lut_is_iq4 = index.cmp eq, %wtype, %lut_c8 : index
+  func.call @ggml_iq4_lut_init_i32(%lut, %t, %lut_is_iq4) : (buffer, index, i1)
+  kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
   %unit_bytes, %sb_bytes, %sb_units = template.apply<@ggml.weight.superblock>(%wtype) : (index) -> (offset, offset, index)
   %n_sb = index.div %k_size, %c256 : index
   %n_sb_round = index.add %n_sb, %c1 : index
@@ -207,10 +215,10 @@ kernel.def target(@ggml_wave32) export("ggml_mul_mat_vec_mq") @ggml_mul_mat_vec_
         %xsh = vector.extract %xsv[1] : vector<2xf32> -> f32
         %sql = scf.select %is_q0, %xsl, %zero_f : f32
         %sqh = scf.select %is_q0, %xsh, %zero_f : f32
-        %n0 = template.apply<@ggml.weight.dotq16>(%wtype, %weight_noalias, %sbb0, %part, %xlo, %xhi, %xdl, %xdh, %sql, %sqh, %s0) : (index, buffer, offset, index, vector<8xi8>, vector<8xi8>, f32, f32, f32, f32, f32) -> (f32)
-        %n1 = template.apply<@ggml.weight.dotq16>(%wtype, %weight_noalias, %sbb1, %part, %xlo, %xhi, %xdl, %xdh, %sql, %sqh, %s1) : (index, buffer, offset, index, vector<8xi8>, vector<8xi8>, f32, f32, f32, f32, f32) -> (f32)
-        %n2 = template.apply<@ggml.weight.dotq16>(%wtype, %weight_noalias, %sbb2, %part, %xlo, %xhi, %xdl, %xdh, %sql, %sqh, %s2) : (index, buffer, offset, index, vector<8xi8>, vector<8xi8>, f32, f32, f32, f32, f32) -> (f32)
-        %n3 = template.apply<@ggml.weight.dotq16>(%wtype, %weight_noalias, %sbb3, %part, %xlo, %xhi, %xdl, %xdh, %sql, %sqh, %s3) : (index, buffer, offset, index, vector<8xi8>, vector<8xi8>, f32, f32, f32, f32, f32) -> (f32)
+        %n0 = template.apply<@ggml.weight.dotq16>(%wtype, %weight_noalias, %lut, %sbb0, %part, %xlo, %xhi, %xdl, %xdh, %sql, %sqh, %s0) : (index, buffer, buffer, offset, index, vector<8xi8>, vector<8xi8>, f32, f32, f32, f32, f32) -> (f32)
+        %n1 = template.apply<@ggml.weight.dotq16>(%wtype, %weight_noalias, %lut, %sbb1, %part, %xlo, %xhi, %xdl, %xdh, %sql, %sqh, %s1) : (index, buffer, buffer, offset, index, vector<8xi8>, vector<8xi8>, f32, f32, f32, f32, f32) -> (f32)
+        %n2 = template.apply<@ggml.weight.dotq16>(%wtype, %weight_noalias, %lut, %sbb2, %part, %xlo, %xhi, %xdl, %xdh, %sql, %sqh, %s2) : (index, buffer, buffer, offset, index, vector<8xi8>, vector<8xi8>, f32, f32, f32, f32, f32) -> (f32)
+        %n3 = template.apply<@ggml.weight.dotq16>(%wtype, %weight_noalias, %lut, %sbb3, %part, %xlo, %xhi, %xdl, %xdh, %sql, %sqh, %s3) : (index, buffer, buffer, offset, index, vector<8xi8>, vector<8xi8>, f32, f32, f32, f32, f32) -> (f32)
         %u1 = scalar.andi %sb_in, %rpw_gt1 : i1
         %u2 = scalar.andi %sb_in, %rpw_gt2 : i1
         %u3 = scalar.andi %sb_in, %rpw_gt3 : i1
