@@ -137,6 +137,15 @@ inline constexpr const char * mul_mat_xk8_q3_k = ggml_hrx_symbol_mul_mat_xk8_q3_
 // matmul/q8_act.loom
 inline constexpr const char * q8_act_quantize = ggml_hrx_symbol_q8_act_quantize;
 
+// flash_attn/flash_attn_ext_f32_f16.loom
+inline constexpr const char * flash_attn_ext_f32_f16 = ggml_hrx_symbol_flash_attn_ext_f32_f16;
+
+// flash_attn/flash_attn_ext_f32_f16_wmma.loom
+inline constexpr const char * flash_attn_ext_f32_f16_wmma = ggml_hrx_symbol_flash_attn_ext_f32_f16_wmma;
+
+// flash_attn/flash_attn_ext_reduce_f32.loom
+inline constexpr const char * flash_attn_ext_reduce_f32 = ggml_hrx_symbol_flash_attn_ext_reduce_f32;
+
 } // namespace ggml_hrx_kernels
 
 // The target records of each device architecture: @ggml_wave32, @ggml_wave64, @ggml_gfx11 and @ggml_gfx12.
