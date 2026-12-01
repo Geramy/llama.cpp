@@ -6493,6 +6493,12 @@ struct test_mul_mat : public test_case {
         if (type_a == GGML_TYPE_F8_E4M3 && backend_has_feature(backend, "NATIVE_FP8")) {
             return 5e-3;
         }
+        // The HRX backend rounds the weights and the activations to FP8 for the prefill matmul on gfx12.
+        ggml_backend_dev_t dev = ggml_backend_get_device(backend);
+        if (n >= 64 && strcmp(ggml_backend_reg_name(ggml_backend_dev_backend_reg(dev)), "HRX") == 0 &&
+                strstr(ggml_backend_dev_description(dev), "gfx12") != nullptr) {
+            return 3e-3;
+        }
         return max_nmse_err();
     }
 

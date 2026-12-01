@@ -111,6 +111,10 @@ static constexpr ggml_hrx_tune ggml_hrx_tune_gfx1201 = [] {
     t.stream_wg_per_cu = 4;
     // The integer dot decode kernels of Q4_K and Q5_K are faster on gfx1201.
     t.mul_mat_precision.act_int8_vec = true;
+    // The FP8 matrix ops run at twice the F16 rate. The FP8 prefill matmul is faster than the F16 one for all weight types.
+    for (int i = 0; i < GGML_TYPE_COUNT; ++i) {
+        t.mul_mat_precision.prefill_format[i] = GGML_HRX_MATRIX_FORMAT_FP8;
+    }
     t.mul_mat_xk.rows  = 16;
     t.mul_mat_xk.int8_min_cols = 3;
     return t;
