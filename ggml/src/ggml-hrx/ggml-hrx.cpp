@@ -375,6 +375,7 @@ bool ggml_hrx_dispatch(ggml_backend_hrx_context * ctx, ggml_hrx_kernel * kernel,
 }
 
 const ggml_tensor * ggml_hrx_scratch(ggml_backend_hrx_context * ctx, size_t size) {
+    ctx->scratch_uses++;
     if (ctx->scratch.empty() || ggml_backend_buffer_get_size(ctx->scratch.back()) < size) {
         // Dispatches in flight can use the old buffer. The context frees it at the end.
         size = std::max(size, 2 * (ctx->scratch.empty() ? 0 : ggml_backend_buffer_get_size(ctx->scratch.back())));
@@ -475,6 +476,7 @@ static void ggml_backend_hrx_synchronize(ggml_backend_t backend) {
 
 // Make the backend stream wait for the uploads recorded in buffer_stream.
 static bool ggml_hrx_wait_uploads(ggml_backend_hrx_context * ctx) {
+    ctx->q8_valid = false;
     ggml_hrx_device_context * dev = ctx->device;
     hrx_timeline_point_t      point;
     {
@@ -597,6 +599,9 @@ static enum ggml_status ggml_backend_hrx_graph_compute(ggml_backend_t backend, g
         const ggml_tensor * node = cgraph->nodes[i];
         if (ggml_is_empty(node) || ggml_op_is_empty(node->op) || (node->flags & GGML_TENSOR_FLAG_COMPUTE) == 0) {
             continue;
+        }
+        if (node->op != GGML_OP_MUL_MAT) {
+            ctx->q8_valid = false;
         }
         if (!registry.compute(ctx, node)) {
             GGML_LOG_ERROR("%s: failed to run node %d (%s, %s)\n", __func__, i, ggml_op_desc(node), node->name);
@@ -840,6 +845,10 @@ static std::unique_ptr<ggml_hrx_device_context> ggml_hrx_init_device(hrx_device_
     }
     if (!GGML_HRX_CHECK(hrx_stream_create(ctx->stream_queue, 0, &ctx->buffer_stream))) {
         return nullptr;
+    }
+    {
+        const ggml_hrx_mul_mat_precision_tune & p = ctx->tune->mul_mat_precision;
+        GGML_LOG_INFO("ggml_hrx: %s %s: int8 activations vec=%s xk=%s\n", ctx->name.c_str(), info->name, p.act_int8_vec ? "on" : "off", p.act_int8_xk ? "on" : "off");
     }
     return ctx;
 }

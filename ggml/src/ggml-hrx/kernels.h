@@ -127,7 +127,19 @@ class registry {
                     // matmul/mul_mat_wmma.loom
                     ggml_hrx_symbol_mul_mat_wmma128, ggml_hrx_symbol_mul_mat_wmma256c,
                     // matmul/x_f16.loom
-                    ggml_hrx_symbol_x_f16_mul_mat_x_f16);
+                    ggml_hrx_symbol_x_f16_mul_mat_x_f16,
+                    // matmul/mul_mat.loom
+                    ggml_hrx_symbol_mul_mat_vec_sk, ggml_hrx_symbol_mul_mat_vec_mr,
+                    // matmul/q8_act.loom
+                    ggml_hrx_symbol_q8_act_quantize,
+                    // matmul/mul_mat_xk.loom
+                    ggml_hrx_symbol_mul_mat_xk,
+                    // matmul/mul_mat_xk8.loom
+                    ggml_hrx_symbol_mul_mat_xk8_q4_k, ggml_hrx_symbol_mul_mat_xk8_q5_k, ggml_hrx_symbol_mul_mat_xk8_q6_k,
+                    ggml_hrx_symbol_mul_mat_xk8_q8_0, ggml_hrx_symbol_mul_mat_xk8_iq4_xs, ggml_hrx_symbol_mul_mat_xk8_iq4_nl,
+                    ggml_hrx_symbol_mul_mat_xk8_q3_k,
+                    // matmul/mul_mat_q8.loom
+                    ggml_hrx_symbol_mul_mat_q8_mul_mat_vec_mq);
     }
 
     bool supports(const ggml_hrx_device_context * dev, const ggml_tensor * node) const {
@@ -172,6 +184,42 @@ inline const registry & kernels() {
     static const registry ops;
     return ops;
 }
+
+// matmul/mul_mat.loom
+inline constexpr const char * mul_mat_vec_mr = ggml_hrx_symbol_mul_mat_vec_mr;
+
+// matmul/mul_mat.loom
+inline constexpr const char * mul_mat_vec_sk = ggml_hrx_symbol_mul_mat_vec_sk;
+
+// matmul/mul_mat_q8.loom
+inline constexpr const char * mul_mat_q8_mul_mat_vec_mq = ggml_hrx_symbol_mul_mat_q8_mul_mat_vec_mq;
+
+// matmul/mul_mat_xk.loom
+inline constexpr const char * mul_mat_xk = ggml_hrx_symbol_mul_mat_xk;
+
+// matmul/mul_mat_xk8.loom
+inline constexpr const char * mul_mat_xk8_q4_k = ggml_hrx_symbol_mul_mat_xk8_q4_k;
+
+// matmul/mul_mat_xk8.loom
+inline constexpr const char * mul_mat_xk8_q5_k = ggml_hrx_symbol_mul_mat_xk8_q5_k;
+
+// matmul/mul_mat_xk8.loom
+inline constexpr const char * mul_mat_xk8_iq4_xs = ggml_hrx_symbol_mul_mat_xk8_iq4_xs;
+
+// matmul/mul_mat_xk8.loom
+inline constexpr const char * mul_mat_xk8_q6_k = ggml_hrx_symbol_mul_mat_xk8_q6_k;
+
+// matmul/mul_mat_xk8.loom
+inline constexpr const char * mul_mat_xk8_q8_0 = ggml_hrx_symbol_mul_mat_xk8_q8_0;
+
+// matmul/mul_mat_xk8.loom
+inline constexpr const char * mul_mat_xk8_iq4_nl = ggml_hrx_symbol_mul_mat_xk8_iq4_nl;
+
+// matmul/mul_mat_xk8.loom
+inline constexpr const char * mul_mat_xk8_q3_k = ggml_hrx_symbol_mul_mat_xk8_q3_k;
+
+// matmul/q8_act.loom
+inline constexpr const char * q8_act_quantize = ggml_hrx_symbol_q8_act_quantize;
 
 } // namespace ggml_hrx_kernels
 
