@@ -1,0 +1,136 @@
+// Quantizes F32 activations to int8 blocks of 256 values for the integer matrix-op kernels of MUL_MAT.
+// dst layout, rows = ne1 * ne2 * ne3, nb = K / 256 and nb32 = K / 32:
+//   int8 [rows][K], then f32 d [rows][nb], then f16 q [rows][nb32].
+// d is amax / 127 of the 256 block. q is the sum of the quantized values of a block of 32.
+// The caller makes sure that K is a multiple of 256 and that x is contiguous along K.
+
+config.decl @ggml.elementwise.wg_size : %value: index where [range(%value, 64, 1024), multiple_of(%value, 64)]
+
+target.decl @ggml_wave32
+
+kernel.def target(@ggml_wave32) export("ggml_x_q8k_quantize") @ggml_x_q8k_quantize(%n_threads: index) {
+  %one = index.constant 1 : index
+  %wg_size = config.get @ggml.elementwise.wg_size : index
+  %round = index.sub %wg_size, %one : index
+  %n_round = index.add %n_threads, %round : index
+  %groups = index.div %n_round, %wg_size : index
+  kernel.launch.config workgroups(%groups, %one, %one) workgroup_size(%wg_size, %one, %one) : index
+} launch(%n_threads_in: index, %k_in: index, %ne1_in: index, %ne2_in: index, %s1_in: index, %s2_in: index, %s3_in: index, %x_span_in: index, %rows_in: index, %x: buffer, %dst: buffer) {
+  // The host checks these ranges.
+  %n_threads = index.assume %n_threads_in [range(%n_threads_in, 32, 2147483647)] : index
+  %k = index.assume %k_in [range(%k_in, 256, 2147483647)] : index
+  %ne1 = index.assume %ne1_in [range(%ne1_in, 1, 2147483647)] : index
+  %ne2 = index.assume %ne2_in [range(%ne2_in, 1, 2147483647)] : index
+  %s1 = index.assume %s1_in [range(%s1_in, 0, 2147483647)] : index
+  %s2 = index.assume %s2_in [range(%s2_in, 0, 2147483647)] : index
+  %s3 = index.assume %s3_in [range(%s3_in, 0, 2147483647)] : index
+  %x_span = index.assume %x_span_in [range(%x_span_in, 1, 2147483647)] : index
+  %rows = index.assume %rows_in [range(%rows_in, 1, 2147483647)] : index
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c2 = index.constant 2 : index
+  %c4 = index.constant 4 : index
+  %c8 = index.constant 8 : index
+  %c32 = index.constant 32 : index
+  %c256 = index.constant 256 : index
+  %b1 = index.constant 1 : offset
+  %b4 = index.constant 4 : offset
+  %zero_f = scalar.constant 0.0 : f32
+  %zero_i = scalar.constant 0 : i32
+  %c127 = scalar.constant 127.0 : f32
+  %wg_size = config.get @ggml.elementwise.wg_size : index
+  %group = kernel.workgroup.id<x> : index
+  %item = kernel.workitem.id<x> : index
+  %base = index.mul %group, %wg_size : index
+  %thread = index.add %base, %item : index
+  %in = index.cmp ult, %thread, %n_threads : index
+  %last = index.sub %n_threads, %c1 : index
+  %t = index.min %thread, %last : index
+  %lane = index.rem %t, %c4 : index
+  %blk = index.div %t, %c4 : index
+  %nb32 = index.div %k, %c32 : index
+  %nb = index.div %k, %c256 : index
+  %row = index.div %blk, %nb32 : index
+  %b = index.rem %blk, %nb32 : index
+  %b256 = index.div %b, %c8 : index
+  %i1 = index.rem %row, %ne1 : index
+  %t1 = index.div %row, %ne1 : index
+  %i2 = index.rem %t1, %ne2 : index
+  %i3 = index.div %t1, %ne2 : index
+  %o1 = index.mul %i1, %s1 : index
+  %o2 = index.mul %i2, %s2 : index
+  %o3 = index.mul %i3, %s3 : index
+  %o12 = index.add %o1, %o2 : index
+  %o123 = index.add %o12, %o3 : index
+  %b32 = index.mul %b, %c32 : index
+  %l8 = index.mul %lane, %c8 : index
+  %k_off = index.add %b32, %l8 : index
+  %x_idx = index.add %o123, %k_off : index
+  %x_end = index.add %x_idx, %c8 : index
+  %x_fits = index.cmp ule, %x_end, %x_span : index
+  %x_at = scf.select %x_fits, %x_idx, %c0 : index
+  %x_byte = index.scale %x_at, %b4 : index, offset -> offset
+  %x_view = buffer.view %x[%x_byte] : buffer -> view<8xf32>
+  %xa = vector.load %x_view[%c0] : view<8xf32> -> vector<4xf32>
+  %xb = vector.load %x_view[%c4] : view<8xf32> -> vector<4xf32>
+  %aa = vector.absf %xa : vector<4xf32>
+  %ab = vector.absf %xb : vector<4xf32>
+  %am = vector.maxnumf %aa, %ab : vector<4xf32>
+  %am_s = vector.reduce<maxnumf> %am, %zero_f : vector<4xf32>, f32
+  %amax = kernel.subgroup.reduce<maxnumf> %am_s {cluster_size = 32} : f32
+  %d = scalar.divf %amax, %c127 : f32
+  %pos = scalar.cmpf ogt, %amax, %zero_f : f32
+  %inv_raw = scalar.divf %c127, %amax : f32
+  %inv = scf.select %pos, %inv_raw, %zero_f : f32
+  %inv_v = vector.splat %inv : vector<4xf32>
+  %sa = vector.mulf %xa, %inv_v : vector<4xf32>
+  %sb = vector.mulf %xb, %inv_v : vector<4xf32>
+  %ra = vector.roundf %sa : vector<4xf32>
+  %rb = vector.roundf %sb : vector<4xf32>
+  %ia = vector.fptosi %ra : vector<4xf32> to vector<4xi32>
+  %ib = vector.fptosi %rb : vector<4xf32> to vector<4xi32>
+  %ba = vector.trunci %ia : vector<4xi32> to vector<4xi8>
+  %bb = vector.trunci %ib : vector<4xi32> to vector<4xi8>
+  %q8 = vector.concat<0> %ba, %bb : vector<4xi8>, vector<4xi8> -> vector<8xi8>
+  %isum_a = vector.reduce<addi> %ia, %zero_i : vector<4xi32>, i32
+  %isum_b = vector.reduce<addi> %ib, %zero_i : vector<4xi32>, i32
+  %isum = scalar.addi %isum_a, %isum_b : i32
+  %fsum = scalar.sitofp %isum : i32 to f32
+  %qsum = kernel.subgroup.reduce<addf> %fsum {cluster_size = 4} : f32
+  %qsum_h = scalar.fptrunc %qsum : f32 to f16
+  %row_k = index.mul %row, %k : index
+  %q_idx = index.add %row_k, %k_off : index
+  %rows_k = index.mul %rows, %k : index
+  %nb_rows = index.mul %row, %nb : index
+  %d_slot = index.add %nb_rows, %b256 : index
+  %d_bytes = index.mul %d_slot, %c4 : index
+  %d_idx = index.add %rows_k, %d_bytes : index
+  %rows_nb4 = index.mul %rows, %nb : index
+  %rows_nb4b = index.mul %rows_nb4, %c4 : index
+  %q_base = index.add %rows_k, %rows_nb4b : index
+  %row_nb32 = index.mul %row, %nb32 : index
+  %q_slot = index.add %row_nb32, %b : index
+  %q_bytes = index.mul %q_slot, %c2 : index
+  %qs_idx = index.add %q_base, %q_bytes : index
+  %within = index.rem %t, %c32 : index
+  %is_first = index.cmp eq, %within, %c0 : index
+  %is_l0 = index.cmp eq, %lane, %c0 : index
+  scf.if %in {
+    %q_byte = index.scale %q_idx, %b1 : index, offset -> offset
+    %q_view = buffer.view %dst[%q_byte] : buffer -> view<8xi8>
+    vector.store %q8, %q_view[%c0] : vector<8xi8>, view<8xi8>
+  }
+  %store_q = scalar.andi %in, %is_l0 : i1
+  scf.if %store_q {
+    %qs_byte = index.scale %qs_idx, %b1 : index, offset -> offset
+    %qs_view = buffer.view %dst[%qs_byte] : buffer -> view<1xf16>
+    view.store %qsum_h, %qs_view[%c0] : f16, view<1xf16>
+  }
+  %store_d = scalar.andi %in, %is_first : i1
+  scf.if %store_d {
+    %d_byte = index.scale %d_idx, %b1 : index, offset -> offset
+    %d_view = buffer.view %dst[%d_byte] : buffer -> view<1xf32>
+    view.store %d, %d_view[%c0] : f32, view<1xf32>
+  }
+  kernel.return
+}

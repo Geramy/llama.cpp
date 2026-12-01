@@ -1,0 +1,121 @@
+// Quantizes F32 activations to FP8 (E4M3) for the FP8 matrix-op matmul. One workgroup for each row.
+// dst layout, rows = ne1 * ne2 * ne3: fp8 [rows][K], then f32 scale [rows]. A value is x / scale, scale = amax / 448.
+// The caller makes sure that K is a multiple of 32 and that x is contiguous along K.
+
+target.decl @ggml_wave32
+
+kernel.def target(@ggml_wave32) export("ggml_x_f8_quantize") @ggml_x_f8_quantize(%rows: index) {
+  %one = index.constant 1 : index
+  %wg_size = index.constant 256 : index
+  kernel.launch.config workgroups(%rows, %one, %one) workgroup_size(%wg_size, %one, %one) : index
+} launch(%rows_in: index, %k_in: index, %ne1_in: index, %ne2_in: index, %s1_in: index, %s2_in: index, %s3_in: index, %x_span_in: index, %x: buffer, %dst: buffer) {
+  // The host checks these ranges.
+  %rows = index.assume %rows_in [range(%rows_in, 1, 2147483647)] : index
+  %k = index.assume %k_in [range(%k_in, 32, 2147483647)] : index
+  %ne1 = index.assume %ne1_in [range(%ne1_in, 1, 2147483647)] : index
+  %ne2 = index.assume %ne2_in [range(%ne2_in, 1, 2147483647)] : index
+  %s1 = index.assume %s1_in [range(%s1_in, 0, 2147483647)] : index
+  %s2 = index.assume %s2_in [range(%s2_in, 0, 2147483647)] : index
+  %s3 = index.assume %s3_in [range(%s3_in, 0, 2147483647)] : index
+  %x_span = index.assume %x_span_in [range(%x_span_in, 1, 2147483647)] : index
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c4 = index.constant 4 : index
+  %c8 = index.constant 8 : index
+  %c32 = index.constant 32 : index
+  %c1024 = index.constant 1024 : index
+  %b1 = index.constant 1 : offset
+  %b4 = index.constant 4 : offset
+  %c0_offset = index.constant 0 : offset
+  %zero_f = scalar.constant 0.0 : f32
+  %max_f = scalar.constant 448.0 : f32
+  %row = kernel.workgroup.id<x> : index
+  %t0 = kernel.workitem.id<x> : index
+  %t = index.assume %t0 [range(%t0, 0, 255)] : index
+  %wave0 = kernel.subgroup.id : index
+  %wave = index.assume %wave0 [range(%wave0, 0, 7)] : index
+  %i1 = index.rem %row, %ne1 : index
+  %t1 = index.div %row, %ne1 : index
+  %i2 = index.rem %t1, %ne2 : index
+  %i3 = index.div %t1, %ne2 : index
+  %o1 = index.mul %i1, %s1 : index
+  %o2 = index.mul %i2, %s2 : index
+  %o3 = index.mul %i3, %s3 : index
+  %o12 = index.add %o1, %o2 : index
+  %o123 = index.add %o12, %o3 : index
+  %t4 = index.mul %t, %c4 : index
+  %red_bytes = index.constant 64 : offset
+  %red_buf = buffer.alloca<workgroup> align(16) %red_bytes : buffer
+  %red = buffer.view %red_buf[%c0_offset] : buffer -> view<16xf32>
+  %x_last = index.sub %x_span, %c4 : index
+
+  %amax_t = scf.for %i = [%t4 to %k step %c1024](%m = %zero_f : f32) -> (f32) {
+    %idx0 = index.add %o123, %i : index
+    %idx = index.min %idx0, %x_last : index
+    %byte = index.scale %idx, %b4 : index, offset -> offset
+    %xv = buffer.view %x[%byte] : buffer -> view<4xf32>
+    %v = vector.load %xv[%c0] : view<4xf32> -> vector<4xf32>
+    %a = vector.absf %v : vector<4xf32>
+    %am = vector.reduce<maxnumf> %a, %zero_f : vector<4xf32>, f32
+    %mm = scalar.maxnumf %m, %am : f32
+    scf.yield %mm : f32
+  }
+  %amax_w = kernel.subgroup.reduce<maxnumf> %amax_t {cluster_size = 32} : f32
+  %lane0 = kernel.subgroup.lane.id : index
+  %is_l0 = index.cmp eq, %lane0, %c0 : index
+  scf.if %is_l0 {
+    view.store %amax_w, %red[%wave] : f32, view<16xf32>
+  }
+  kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+  %r0 = view.load %red[%c0] : view<16xf32> -> f32
+  %r1 = view.load %red[%c1] : view<16xf32> -> f32
+  %c2 = index.constant 2 : index
+  %c3 = index.constant 3 : index
+  %c5 = index.constant 5 : index
+  %c6 = index.constant 6 : index
+  %c7 = index.constant 7 : index
+  %r2 = view.load %red[%c2] : view<16xf32> -> f32
+  %r3 = view.load %red[%c3] : view<16xf32> -> f32
+  %r4 = view.load %red[%c4] : view<16xf32> -> f32
+  %r5 = view.load %red[%c5] : view<16xf32> -> f32
+  %r6 = view.load %red[%c6] : view<16xf32> -> f32
+  %r7 = view.load %red[%c7] : view<16xf32> -> f32
+  %m01 = scalar.maxnumf %r0, %r1 : f32
+  %m23 = scalar.maxnumf %r2, %r3 : f32
+  %m45 = scalar.maxnumf %r4, %r5 : f32
+  %m67 = scalar.maxnumf %r6, %r7 : f32
+  %m0123 = scalar.maxnumf %m01, %m23 : f32
+  %m4567 = scalar.maxnumf %m45, %m67 : f32
+  %amax = scalar.maxnumf %m0123, %m4567 : f32
+  %scale = scalar.divf %amax, %max_f : f32
+  %pos = scalar.cmpf ogt, %amax, %zero_f : f32
+  %inv_raw = scalar.divf %max_f, %amax : f32
+  %inv = scf.select %pos, %inv_raw, %zero_f : f32
+  %inv_v = vector.splat %inv : vector<4xf32>
+  %row_k = index.mul %row, %k : index
+  scf.for %i = [%t4 to %k step %c1024] {
+    %idx0 = index.add %o123, %i : index
+    %idx = index.min %idx0, %x_last : index
+    %byte = index.scale %idx, %b4 : index, offset -> offset
+    %xv = buffer.view %x[%byte] : buffer -> view<4xf32>
+    %v = vector.load %xv[%c0] : view<4xf32> -> vector<4xf32>
+    %s = vector.mulf %v, %inv_v : vector<4xf32>
+    %q = vector.fptrunc %s : vector<4xf32> to vector<4xf8E4M3>
+    %qb = vector.bitcast %q : vector<4xf8E4M3> to vector<4xi8>
+    %out_idx = index.add %row_k, %i : index
+    %out_byte = index.scale %out_idx, %b1 : index, offset -> offset
+    %ov = buffer.view %dst[%out_byte] : buffer -> view<4xi8>
+    vector.store %qb, %ov[%c0] : vector<4xi8>, view<4xi8>
+  }
+  %is_t0 = index.cmp eq, %t, %c0 : index
+  scf.if %is_t0 {
+    %rows_k = index.mul %rows, %k : index
+    %sc_idx = index.add %rows_k, %c0 : index
+    %row4 = index.mul %row, %c4 : index
+    %sc_byte_i = index.add %rows_k, %row4 : index
+    %sc_byte = index.scale %sc_byte_i, %b1 : index, offset -> offset
+    %sv = buffer.view %dst[%sc_byte] : buffer -> view<1xf32>
+    view.store %scale, %sv[%c0] : f32, view<1xf32>
+  }
+  kernel.return
+}
