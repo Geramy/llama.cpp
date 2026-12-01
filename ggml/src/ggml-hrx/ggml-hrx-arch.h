@@ -10,6 +10,29 @@ enum ggml_hrx_matrix_op {
     GGML_HRX_MATRIX_OP_WMMA_GFX12, // The operand layout is different from gfx11. The WMMA motifs have gfx12 providers.
 };
 
+// Element format of the matrix operands of the prefill matmul. The values are bit positions of ggml_hrx_arch::matrix_formats.
+enum ggml_hrx_matrix_format {
+    GGML_HRX_MATRIX_FORMAT_F16,
+    GGML_HRX_MATRIX_FORMAT_BF16,
+    GGML_HRX_MATRIX_FORMAT_FP8,
+    GGML_HRX_MATRIX_FORMAT_BF8,
+    GGML_HRX_MATRIX_FORMAT_I8,
+    GGML_HRX_MATRIX_FORMAT_I4,
+    GGML_HRX_MATRIX_FORMAT_COUNT,
+};
+
+static constexpr uint32_t ggml_hrx_matrix_format_bit(ggml_hrx_matrix_format f) {
+    return 1u << (unsigned) f;
+}
+
+// Precision choices. Env GGML_HRX_MM_FORMAT and GGML_HRX_MM_ACT_I8 override them (ggml_hrx_tune_apply_env).
+struct ggml_hrx_mul_mat_precision_tune {
+    // Index: the weight tensor type. The element format of the matrix-op prefill matmul. A type without a kernel in the format uses F16.
+    ggml_hrx_matrix_format prefill_format[GGML_TYPE_COUNT];
+    bool act_int8_vec; // One input column: int8 activations and an integer dot.
+    bool act_int8_xk;  // 2 to 8 input columns: the same for the xk kernels.
+};
+
 // ggml_mul_mat_vec and ggml_mul_mat_vec_xs.
 struct ggml_hrx_mul_mat_vec_tune {
     int64_t max_cols;        // At most 8. More input columns use the tiled kernels.
@@ -77,6 +100,8 @@ struct ggml_hrx_tune {
 
     // SOFT_MAX: one workgroup of 64 to 1024 lanes for each row. A lane gets about this many values of a row. 1 or more.
     int64_t soft_max_values_per_lane;
+
+    ggml_hrx_mul_mat_precision_tune mul_mat_precision;
 };
 
 struct ggml_hrx_arch {
@@ -85,9 +110,16 @@ struct ggml_hrx_arch {
     bool                  wave32;
     bool                  wave64;
     ggml_hrx_matrix_op    matrix_op;
+    uint32_t              matrix_formats;    // Bit mask of the formats that the hardware has matrix ops for.
     uint32_t              max_workgroups_yz; // Workgroup count limit in y and z.
     const ggml_hrx_tune * tune;
 };
 
 // Returns nullptr if the backend does not support the architecture.
 const ggml_hrx_arch * ggml_hrx_arch_find(const char * name);
+
+const char * ggml_hrx_matrix_format_name(ggml_hrx_matrix_format format);
+
+// Applies GGML_HRX_MM_FORMAT and GGML_HRX_MM_ACT_I8 to a copy of the tune of the architecture.
+// A format that is not in arch.matrix_formats is rejected with one warning.
+void ggml_hrx_tune_apply_env(const ggml_hrx_arch & arch, ggml_hrx_tune * tune);

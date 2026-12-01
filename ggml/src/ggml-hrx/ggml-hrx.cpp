@@ -954,7 +954,9 @@ static std::unique_ptr<ggml_hrx_device_context> ggml_hrx_init_device(hrx_device_
     auto ctx    = std::make_unique<ggml_hrx_device_context>();
     ctx->device = device;
     ctx->arch   = info;
-    ctx->tune   = info->tune;
+    ctx->tune_effective = *info->tune;
+    ggml_hrx_tune_apply_env(*info, &ctx->tune_effective);
+    ctx->tune   = &ctx->tune_effective;
     ctx->name   = GGML_HRX_NAME + std::to_string(index);
     ctx->index  = index;
     ctx->description = *name + " (" + *arch + ")";
@@ -975,6 +977,16 @@ static std::unique_ptr<ggml_hrx_device_context> ggml_hrx_init_device(hrx_device_
     }
     if (!GGML_HRX_CHECK(hrx_stream_create(ctx->stream_queue, 0, &ctx->buffer_stream))) {
         return nullptr;
+    }
+    {
+        const ggml_hrx_mul_mat_precision_tune & p = ctx->tune->mul_mat_precision;
+        bool mixed = false;
+        for (int t = 0; t < GGML_TYPE_COUNT; ++t) {
+            mixed = mixed || p.prefill_format[t] != p.prefill_format[GGML_TYPE_Q4_K];
+        }
+        GGML_LOG_INFO("ggml_hrx: %s %s: matmul prefill format %s%s, int8 activations vec=%s xk=%s\n", ctx->name.c_str(), info->name,
+                      ggml_hrx_matrix_format_name(p.prefill_format[GGML_TYPE_Q4_K]), mixed ? " (per type)" : "",
+                      p.act_int8_vec ? "on" : "off", p.act_int8_xk ? "on" : "off");
     }
     return ctx;
 }

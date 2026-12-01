@@ -1,13 +1,25 @@
 #include "ggml-hrx-arch.h"
 
+#include "ggml-impl.h"
+
+#include <cctype>
+#include <cstdlib>
 #include <cstring>
+#include <string>
+#include <vector>
 
 static constexpr bool ggml_hrx_pow2(int64_t v) {
     return v > 0 && (v & (v - 1)) == 0;
 }
 
 // The limits follow from the kernel layouts.
-static constexpr bool ggml_hrx_tune_valid(const ggml_hrx_tune & t) {
+static constexpr bool ggml_hrx_tune_valid(const ggml_hrx_tune & t, uint32_t matrix_formats) {
+    for (int i = 0; i < GGML_TYPE_COUNT; ++i) {
+        const ggml_hrx_matrix_format format = t.mul_mat_precision.prefill_format[i];
+        if ((int) format < 0 || format >= GGML_HRX_MATRIX_FORMAT_COUNT || (matrix_formats & ggml_hrx_matrix_format_bit(format)) == 0) {
+            return false;
+        }
+    }
     for (int i = 0; i < GGML_TYPE_COUNT; ++i) {
         const ggml_hrx_mul_mat_vec_tune & mv = t.mul_mat_vec[i];
         if (mv.max_cols < 1 || mv.max_cols > 8 || mv.rows < 1 || mv.rows > 32 || mv.read_ahead_cols < 0 ||
@@ -110,28 +122,34 @@ static constexpr ggml_hrx_tune ggml_hrx_tune_gfx1201 = [] {
     return t;
 }();
 
+// The formats that compile for the matrix-op motifs of each family.
+static constexpr uint32_t GGML_HRX_FORMATS_GFX11 = ggml_hrx_matrix_format_bit(GGML_HRX_MATRIX_FORMAT_F16) | ggml_hrx_matrix_format_bit(GGML_HRX_MATRIX_FORMAT_BF16) |
+                                                   ggml_hrx_matrix_format_bit(GGML_HRX_MATRIX_FORMAT_I8) | ggml_hrx_matrix_format_bit(GGML_HRX_MATRIX_FORMAT_I4);
+static constexpr uint32_t GGML_HRX_FORMATS_GFX12 = GGML_HRX_FORMATS_GFX11 | ggml_hrx_matrix_format_bit(GGML_HRX_MATRIX_FORMAT_FP8) |
+                                                   ggml_hrx_matrix_format_bit(GGML_HRX_MATRIX_FORMAT_BF8);
+
 static constexpr uint32_t GGML_HRX_WG_32BIT = UINT32_MAX;
 // Architected workgroup ids pack y and z into one 32-bit register.
 static constexpr uint32_t GGML_HRX_WG_16BIT = 65536;
 
 static constexpr ggml_hrx_arch ggml_hrx_archs[] = {
     // RDNA3. Untuned.
-    { "gfx1100", "gfx1100", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX11, GGML_HRX_WG_32BIT, &ggml_hrx_tune_rdna3 },
-    { "gfx1101", "gfx1101", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX11, GGML_HRX_WG_32BIT, &ggml_hrx_tune_rdna3 },
-    { "gfx1102", "gfx1102", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX11, GGML_HRX_WG_32BIT, &ggml_hrx_tune_rdna3 },
-    { "gfx1103", "gfx1103", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX11, GGML_HRX_WG_32BIT, &ggml_hrx_tune_rdna3 },
+    { "gfx1100", "gfx1100", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX11, GGML_HRX_FORMATS_GFX11, GGML_HRX_WG_32BIT, &ggml_hrx_tune_rdna3 },
+    { "gfx1101", "gfx1101", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX11, GGML_HRX_FORMATS_GFX11, GGML_HRX_WG_32BIT, &ggml_hrx_tune_rdna3 },
+    { "gfx1102", "gfx1102", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX11, GGML_HRX_FORMATS_GFX11, GGML_HRX_WG_32BIT, &ggml_hrx_tune_rdna3 },
+    { "gfx1103", "gfx1103", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX11, GGML_HRX_FORMATS_GFX11, GGML_HRX_WG_32BIT, &ggml_hrx_tune_rdna3 },
     // RDNA3.5. Only gfx1151 is tuned.
-    { "gfx1150", "gfx1150", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX11, GGML_HRX_WG_32BIT, &ggml_hrx_tune_rdna3_5 },
-    { "gfx1151", "gfx1151", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX11, GGML_HRX_WG_32BIT, &ggml_hrx_tune_rdna3_5 },
-    { "gfx1152", "gfx1152", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX11, GGML_HRX_WG_32BIT, &ggml_hrx_tune_rdna3_5 },
+    { "gfx1150", "gfx1150", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX11, GGML_HRX_FORMATS_GFX11, GGML_HRX_WG_32BIT, &ggml_hrx_tune_rdna3_5 },
+    { "gfx1151", "gfx1151", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX11, GGML_HRX_FORMATS_GFX11, GGML_HRX_WG_32BIT, &ggml_hrx_tune_rdna3_5 },
+    { "gfx1152", "gfx1152", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX11, GGML_HRX_FORMATS_GFX11, GGML_HRX_WG_32BIT, &ggml_hrx_tune_rdna3_5 },
     // RDNA4. Only gfx1201 is tuned.
-    { "gfx1200", "gfx1200", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX12, GGML_HRX_WG_16BIT, &ggml_hrx_tune_rdna4 },
-    { "gfx1201", "gfx1201", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX12, GGML_HRX_WG_16BIT, &ggml_hrx_tune_gfx1201 },
+    { "gfx1200", "gfx1200", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX12, GGML_HRX_FORMATS_GFX12, GGML_HRX_WG_16BIT, &ggml_hrx_tune_rdna4 },
+    { "gfx1201", "gfx1201", true, true, GGML_HRX_MATRIX_OP_WMMA_GFX12, GGML_HRX_FORMATS_GFX12, GGML_HRX_WG_16BIT, &ggml_hrx_tune_gfx1201 },
 };
 
 static constexpr bool ggml_hrx_archs_valid() {
     for (const ggml_hrx_arch & arch : ggml_hrx_archs) {
-        if (!ggml_hrx_tune_valid(*arch.tune)) {
+        if (!ggml_hrx_tune_valid(*arch.tune, arch.matrix_formats)) {
             return false;
         }
     }
@@ -146,4 +164,103 @@ const ggml_hrx_arch * ggml_hrx_arch_find(const char * name) {
         }
     }
     return nullptr;
+}
+
+static const char * const ggml_hrx_matrix_format_names[GGML_HRX_MATRIX_FORMAT_COUNT] = { "f16", "bf16", "fp8", "bf8", "i8", "i4" };
+
+const char * ggml_hrx_matrix_format_name(ggml_hrx_matrix_format format) {
+    return ggml_hrx_matrix_format_names[format];
+}
+
+static bool ggml_hrx_str_ieq(const std::string & a, const char * b) {
+    if (a.size() != std::strlen(b)) {
+        return false;
+    }
+    for (size_t i = 0; i < a.size(); ++i) {
+        if (std::tolower((unsigned char) a[i]) != std::tolower((unsigned char) b[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static std::vector<std::string> ggml_hrx_split_list(const char * s) {
+    std::vector<std::string> out;
+    std::string              item;
+    for (; *s != '\0'; ++s) {
+        if (*s == ',') {
+            out.push_back(item);
+            item.clear();
+        } else {
+            item += *s;
+        }
+    }
+    out.push_back(item);
+    return out;
+}
+
+// GGML_HRX_MM_FORMAT is a list of items. An item is a format name for all weight types or type=format for one type.
+static void ggml_hrx_apply_env_format(const ggml_hrx_arch & arch, ggml_hrx_tune * tune) {
+    const char * env = std::getenv("GGML_HRX_MM_FORMAT");
+    if (env == nullptr || env[0] == '\0') {
+        return;
+    }
+    for (const std::string & item : ggml_hrx_split_list(env)) {
+        const size_t eq = item.find('=');
+        const std::string fname = eq == std::string::npos ? item : item.substr(eq + 1);
+        int format = -1;
+        for (int f = 0; f < GGML_HRX_MATRIX_FORMAT_COUNT; ++f) {
+            if (ggml_hrx_str_ieq(fname, ggml_hrx_matrix_format_names[f])) {
+                format = f;
+            }
+        }
+        if (format < 0) {
+            GGML_LOG_WARN("ggml_hrx: GGML_HRX_MM_FORMAT: unknown format '%s'\n", fname.c_str());
+            continue;
+        }
+        if ((arch.matrix_formats & ggml_hrx_matrix_format_bit((ggml_hrx_matrix_format) format)) == 0) {
+            GGML_LOG_WARN("ggml_hrx: GGML_HRX_MM_FORMAT: %s has no %s matrix ops, the tune value stays\n", arch.name, fname.c_str());
+            continue;
+        }
+        bool found = eq == std::string::npos;
+        for (int t = 0; t < GGML_TYPE_COUNT; ++t) {
+            if (eq == std::string::npos) {
+                tune->mul_mat_precision.prefill_format[t] = (ggml_hrx_matrix_format) format;
+            } else if (ggml_hrx_str_ieq(item.substr(0, eq), ggml_type_name((ggml_type) t))) {
+                tune->mul_mat_precision.prefill_format[t] = (ggml_hrx_matrix_format) format;
+                found = true;
+            }
+        }
+        if (!found) {
+            GGML_LOG_WARN("ggml_hrx: GGML_HRX_MM_FORMAT: unknown type in '%s'\n", item.c_str());
+        }
+    }
+}
+
+// GGML_HRX_MM_ACT_I8 is 0, 1 or a list of vec and xk.
+static void ggml_hrx_apply_env_act_i8(ggml_hrx_tune * tune) {
+    const char * env = std::getenv("GGML_HRX_MM_ACT_I8");
+    if (env == nullptr || env[0] == '\0') {
+        return;
+    }
+    bool vec = false;
+    bool xk  = false;
+    for (const std::string & item : ggml_hrx_split_list(env)) {
+        if (item == "1") {
+            vec = xk = true;
+        } else if (ggml_hrx_str_ieq(item, "vec")) {
+            vec = true;
+        } else if (ggml_hrx_str_ieq(item, "xk")) {
+            xk = true;
+        } else if (item != "0") {
+            GGML_LOG_WARN("ggml_hrx: GGML_HRX_MM_ACT_I8: unknown item '%s'\n", item.c_str());
+        }
+    }
+    tune->mul_mat_precision.act_int8_vec = vec;
+    tune->mul_mat_precision.act_int8_xk  = xk;
+}
+
+void ggml_hrx_tune_apply_env(const ggml_hrx_arch & arch, ggml_hrx_tune * tune) {
+    ggml_hrx_apply_env_format(arch, tune);
+    ggml_hrx_apply_env_act_i8(tune);
 }

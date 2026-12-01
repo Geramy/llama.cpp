@@ -125,6 +125,16 @@ static bool ggml_hrx_mul_mat_use_wmma(const ggml_tensor * node, const ggml_tenso
     return w->ne[0] % 32 == 0 && xs[0] == 1;
 }
 
+// The matrix-op kernels exist only in the F16 format. A type without a kernel in the tune format uses F16.
+static bool ggml_hrx_mul_mat_format_has_kernel(ggml_hrx_matrix_format format, ggml_type) {
+    return format == GGML_HRX_MATRIX_FORMAT_F16;
+}
+
+static ggml_hrx_matrix_format ggml_hrx_mul_mat_wmma_format(const ggml_hrx_device_context * dev, ggml_type type) {
+    const ggml_hrx_matrix_format format = dev->tune->mul_mat_precision.prefill_format[type];
+    return ggml_hrx_mul_mat_format_has_kernel(format, type) ? format : GGML_HRX_MATRIX_FORMAT_F16;
+}
+
 bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * node) {
     const ggml_tensor * w = node->src[0];
     const ggml_tensor * x = node->src[1];
@@ -307,6 +317,9 @@ bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * nod
     ggml_hrx_kernel_desc desc;
     const int64_t wide_min = ggml_hrx_env_i64("GGML_HRX_WMMA_WIDE_MIN", ctx->device->tune->mul_mat_wmma_wide_min_cols);
     const bool    wide     = wmma && x->ne[1] >= wide_min;
+    if (wmma && ggml_hrx_mul_mat_wmma_format(ctx->device, w->type) != GGML_HRX_MATRIX_FORMAT_F16) {
+        return false;
+    }
     desc.file   = wmma ? "matmul/mul_mat_wmma.loom" : "matmul/mul_mat.loom";
     const bool c256 = wide && ggml_hrx_env_i64("GGML_HRX_WMMA_C256", ctx->device->tune->mul_mat_wmma_c256) != 0 && x->ne[1] >= 256;
     // The decode kernels read one input column.
