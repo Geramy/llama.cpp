@@ -17,5 +17,7 @@
 | `GGML_OP_PAD` | [`ggml_pad_f32`](../kernels/copy/pad_f32.loom#L7) |
 | `GGML_OP_FILL` | None |
 | `GGML_OP_FLASH_ATTN_EXT` | [`ggml_flash_attn_ext_f32_f16`](../kernels/flash_attn/flash_attn_ext_f32_f16.loom#L3), [`ggml_flash_attn_ext_f32_f16_wmma`](../kernels/flash_attn/flash_attn_ext_f32_f16_wmma.loom#L121), [`ggml_flash_attn_ext_reduce_f32`](../kernels/flash_attn/flash_attn_ext_reduce_f32.loom#L5) |
+| `GGML_OP_SSM_CONV` | [`ggml_ssm_conv_f32`](../kernels/ssm_conv/ssm_conv_f32.loom#L7), [`ggml_ssm_conv_f32_tiled`](../kernels/ssm_conv/ssm_conv_f32.loom#L82) |
+| `GGML_OP_GATED_DELTA_NET` | [`ggml_gated_delta_net_f32`](../kernels/gated_delta_net/gated_delta_net_f32.loom#L21) |
 | `GGML_OP_UNARY` | [`ggml_unary_f32`](../kernels/elementwise/unary_f32.loom#L72), [`ggml_unary_f32_rows`](../kernels/elementwise/unary_f32.loom#L148) |
 | `GGML_OP_GLU` | [`ggml_swiglu_f32`](../kernels/elementwise/swiglu_f32.loom#L18), [`ggml_swiglu_f32_rows`](../kernels/elementwise/swiglu_f32.loom#L96) |

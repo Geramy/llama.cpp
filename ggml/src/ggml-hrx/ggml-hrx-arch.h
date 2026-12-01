@@ -65,6 +65,9 @@ struct ggml_hrx_tune {
     int64_t rms_norm_rows_max;  // At most 2048.
     int64_t rms_norm_lanes_max; // 16, 32 or 64. Lanes for each row of the rows kernel.
 
+    int64_t gated_delta_net_lanes;  // 4, 8, 16, 32 or 64. Lanes that share one state column.
+    int64_t gated_delta_net_chains; // At most 8. Partial dot chains of each lane.
+
     int64_t fa_target_workgroups;
     int64_t fa_many_tiles;
     int64_t fa_long_kv_subblocks;
