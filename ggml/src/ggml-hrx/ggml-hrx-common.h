@@ -93,6 +93,15 @@ struct ggml_backend_hrx_context {
     // Grow-only device scratch for op partial results. Old buffers stay alive until the context is freed.
     std::vector<ggml_backend_buffer_t> scratch;
     ggml_tensor                        scratch_tensor = {};
+    uint64_t                           scratch_uses   = 0; // Calls of ggml_hrx_scratch.
+
+    // The last int8 activations of a MUL_MAT. The next MUL_MAT reuses them if it reads the same input and nothing ran between.
+    bool         q8_valid = false;
+    const void * q8_src   = nullptr;
+    const void * q8_data  = nullptr;
+    int64_t      q8_k     = 0;
+    int64_t      q8_rows  = 0;
+    uint64_t     q8_epoch = 0;
 };
 
 // Logs a failed status and returns false. It frees the status.
