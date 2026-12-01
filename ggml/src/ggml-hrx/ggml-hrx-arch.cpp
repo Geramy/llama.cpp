@@ -8,9 +8,16 @@ static constexpr bool ggml_hrx_tune_valid(const ggml_hrx_tune & t) {
         const ggml_hrx_mul_mat_vec_tune & mv = t.mul_mat_vec[i];
         if (mv.max_cols < 1 || mv.max_cols > 8 || mv.rows < 1 || mv.rows > 32 || mv.read_ahead_cols < 0 ||
             mv.read_ahead_cols > 8 || mv.xs_max_k < 256 || mv.xs_max_k > 4096 || mv.xs_wg_per_cu < 1 ||
-            mv.xs_depth < 1 || mv.xs_depth > 4 || mv.vec_depth < 1 || mv.vec_depth > 4) {
+            mv.xs_depth < 1 || mv.xs_depth > 4 || mv.rows_per_wave < 1 || mv.rows_per_wave > 4 ||
+            mv.vec_depth < 1 || mv.vec_depth > 4 || mv.split_rows < 0 || mv.split_k < 1 || mv.rows % mv.split_k != 0) {
             return false;
         }
+    }
+    const ggml_hrx_mul_mat_xk_tune & xk = t.mul_mat_xk;
+    if (xk.max_slots < 4 || xk.max_slots > 32 || xk.rows < 1 || xk.rows > 128 || xk.depth < 1 || xk.depth > 4 ||
+        xk.int8_min_cols < 2 || xk.int8_min_cols > 9 || xk.int8_slots < 4 || xk.int8_slots > 64 || xk.int8_rows < 1 ||
+        xk.int8_rows > 128) {
+        return false;
     }
     if (t.soft_max_values_per_lane < 1) {
         return false;
@@ -40,6 +47,9 @@ static constexpr ggml_hrx_tune ggml_hrx_tune_rdna3_5 = [] {
             /* .rows            = */ 8,
             /* .read_ahead_cols = */ 2,
             /* .vec_depth       = */ 2,
+            /* .rows_per_wave   = */ 1,
+            /* .split_rows      = */ 64,
+            /* .split_k         = */ 8,
         };
     }
     // The workgroup fills the IQ3_S grid table in LDS. Larger workgroups fill it less often.
@@ -52,6 +62,9 @@ static constexpr ggml_hrx_tune ggml_hrx_tune_rdna3_5 = [] {
     t.mul_mat_wmma_c256          = 1;
     t.rms_norm_rows_max      = 2048;
     t.rms_norm_lanes_max     = 64;
+    t.mul_mat_xk             = { /* .max_slots = */ 24, /* .rows = */ 24, /* .depth = */ 2,
+                           /* .int8_min_cols = */ 4, /* .int8_slots = */ 32, /* .int8_rows = */ 16 };
+    t.mul_mat_precision.act_int8_xk = true;
     t.soft_max_values_per_lane = 8;
     return t;
 }();
@@ -67,11 +80,16 @@ static constexpr ggml_hrx_tune ggml_hrx_tune_gfx1201 = [] {
     // hrx_stream_copy_d2h over the host link is slow. A device copy to mapped host memory is faster.
     t.mapped_readback  = true;
     for (int i = 0; i < GGML_TYPE_COUNT; ++i) {
-        t.mul_mat_vec[i].xs_wg_per_cu = 2;
+        t.mul_mat_vec[i].xs_wg_per_cu  = 2;
+        t.mul_mat_vec[i].rows_per_wave = 2;
     }
     // A dispatch that fills all wave slots of the device costs approximately 30 us more on gfx1201.
     // 4 workgroups of 256 lanes for each CU use half of the slots.
     t.stream_wg_per_cu = 4;
+    // The integer dot decode kernels of Q4_K and Q5_K are faster on gfx1201.
+    t.mul_mat_precision.act_int8_vec = true;
+    t.mul_mat_xk.rows  = 16;
+    t.mul_mat_xk.int8_min_cols = 3;
     return t;
 }();
 
