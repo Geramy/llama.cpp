@@ -312,6 +312,8 @@ bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * nod
     // The decode kernels read one input column.
     const bool sk = vec && x->ne[1] == 1 && w->ne[1] <= mv.split_rows;
     const bool mr = vec && !sk && x->ne[1] == 1 && mv.rows_per_wave > 1;
+    const bool q8 = mr && ggml_hrx_env_i64("GGML_HRX_MV_INT8", mv.int8_act) != 0 &&
+                    (w->type == GGML_TYPE_Q4_K || w->type == GGML_TYPE_Q5_K) && w->ne[0] % 512 == 0;
     desc.symbol = c256 ? "ggml_mul_mat_wmma256c" : wide ? "ggml_mul_mat_wmma128" : wmma ? "ggml_mul_mat_wmma" : vec_xs ? "ggml_mul_mat_vec_xs" : sk ? "ggml_mul_mat_vec_sk" : mr ? "ggml_mul_mat_vec_mr" : vec ? "ggml_mul_mat_vec" : "ggml_mul_mat_tiled";
     desc.libs   = { "motifs/common.loom", "motifs/float.loom", "motifs/iq3_s.loom", "motifs/iq4.loom", "motifs/kq.loom", "motifs/q3_k.loom",
                     "motifs/q4_0.loom", "motifs/q6_k.loom", "motifs/q8_0.loom", "matmul/lib/mm_core.loom", "matmul/lib/mm_vec.loom" };
@@ -341,6 +343,36 @@ bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * nod
             desc.config.push_back({ "ggml.mul_mat.vec_rpw", std::to_string(mv.rows_per_wave) });
         }
     }
+    int64_t x_span_arg = x_span;
+    if (q8) {
+        const int64_t k      = w->ne[0];
+        const int64_t nb     = k / 32;
+        const int64_t rows_q = n_batch;
+        const ggml_tensor * xq = ggml_hrx_scratch(ctx, (size_t) (rows_q * k + 8 * rows_q * nb));
+        if (xq == nullptr) {
+            return false;
+        }
+        ggml_hrx_kernel_desc qdesc;
+        qdesc.file   = "matmul/q8_act.loom";
+        qdesc.symbol = "ggml_q8_act_quantize";
+        qdesc.config.push_back(ggml_hrx_elementwise_wg_config(ctx->device));
+        ggml_hrx_kernel * qkernel = ggml_hrx_get_kernel(ctx->device, qdesc);
+        const int64_t     n_thr   = rows_q * nb * 4;
+        if (!ggml_hrx_dispatch(ctx, qkernel, { n_thr },
+                { n_thr, k, x->ne[1], x->ne[2], xs[1], xs[2], xs[3], (int64_t) (ggml_nbytes(x) / sizeof(float)), rows_q },
+                { x, xq })) {
+            return false;
+        }
+        x_bind     = xq;
+        x_span_arg = rows_q;
+        desc.file   = "matmul/mul_mat_q8.loom";
+        desc.symbol = "ggml_mul_mat_vec_mq";
+        desc.config = { { "ggml.mul_mat.weight_type", std::to_string(ggml_hrx_mul_mat_weight_type(w->type)) },
+                        { "ggml.mul_mat.vec_rows", std::to_string(mv.rows) },
+                        { "ggml.mul_mat.vec_rpw", std::to_string(mv.rows_per_wave) },
+                        { "ggml.mul_mat.vec_depth", std::to_string(mv.vec_depth) },
+                        { "ggml.mul_mat.vec_sb_even", "1" } };
+    }
     ggml_hrx_kernel * kernel = ggml_hrx_get_kernel(ctx->device, desc);
 
     std::vector<int64_t> workload;
@@ -356,7 +388,7 @@ bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * nod
         {
             w->ne[0], w->ne[1], x->ne[1], x->ne[2], x->ne[2] / w->ne[2], x->ne[3] / w->ne[3],
             ws[1], ws[2], ws[3], ggml_hrx_mul_mat_weight_span(w),
-            x_s[0], x_s[1], x_s[2], x_s[3], x_span,
+            x_s[0], x_s[1], x_s[2], x_s[3], x_span_arg,
             ds[1], ds[2], ds[3], (int64_t) (ggml_nbytes(node) / sizeof(float)),
         },
         { w, x_bind, node });
