@@ -117,10 +117,8 @@ static constexpr ggml_hrx_tune ggml_hrx_tune_gfx1201 = [] {
 }();
 
 // The formats that compile for the matrix-op motifs of each family.
-static constexpr uint32_t GGML_HRX_FORMATS_GFX11 = ggml_hrx_matrix_format_bit(GGML_HRX_MATRIX_FORMAT_F16) | ggml_hrx_matrix_format_bit(GGML_HRX_MATRIX_FORMAT_BF16) |
-                                                   ggml_hrx_matrix_format_bit(GGML_HRX_MATRIX_FORMAT_I8) | ggml_hrx_matrix_format_bit(GGML_HRX_MATRIX_FORMAT_I4);
-static constexpr uint32_t GGML_HRX_FORMATS_GFX12 = GGML_HRX_FORMATS_GFX11 | ggml_hrx_matrix_format_bit(GGML_HRX_MATRIX_FORMAT_FP8) |
-                                                   ggml_hrx_matrix_format_bit(GGML_HRX_MATRIX_FORMAT_BF8);
+static constexpr uint32_t GGML_HRX_FORMATS_GFX11 = ggml_hrx_matrix_format_bit(GGML_HRX_MATRIX_FORMAT_F16) | ggml_hrx_matrix_format_bit(GGML_HRX_MATRIX_FORMAT_I8);
+static constexpr uint32_t GGML_HRX_FORMATS_GFX12 = GGML_HRX_FORMATS_GFX11;
 
 static constexpr uint32_t GGML_HRX_WG_32BIT = UINT32_MAX;
 // Architected workgroup ids pack y and z into one 32-bit register.
@@ -160,7 +158,7 @@ const ggml_hrx_arch * ggml_hrx_arch_find(const char * name) {
     return nullptr;
 }
 
-static const char * const ggml_hrx_matrix_format_names[GGML_HRX_MATRIX_FORMAT_COUNT] = { "f16", "bf16", "fp8", "bf8", "i8", "i4" };
+static const char * const ggml_hrx_matrix_format_names[GGML_HRX_MATRIX_FORMAT_COUNT] = { "f16", "i8" };
 
 const char * ggml_hrx_matrix_format_name(ggml_hrx_matrix_format format) {
     return ggml_hrx_matrix_format_names[format];

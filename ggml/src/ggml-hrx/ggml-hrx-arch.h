@@ -13,11 +13,7 @@ enum ggml_hrx_matrix_op {
 // Element format of the matrix operands of the prefill matmul. The values are bit positions of ggml_hrx_arch::matrix_formats.
 enum ggml_hrx_matrix_format {
     GGML_HRX_MATRIX_FORMAT_F16,
-    GGML_HRX_MATRIX_FORMAT_BF16,
-    GGML_HRX_MATRIX_FORMAT_FP8,
-    GGML_HRX_MATRIX_FORMAT_BF8,
     GGML_HRX_MATRIX_FORMAT_I8,
-    GGML_HRX_MATRIX_FORMAT_I4,
     GGML_HRX_MATRIX_FORMAT_COUNT,
 };
 
