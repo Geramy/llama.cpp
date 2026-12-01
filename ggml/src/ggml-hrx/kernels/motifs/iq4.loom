@@ -897,3 +897,31 @@ template.def<@ggml.weight.wmma16> device @ggml_iq4_nl_wmma16(%wtype: index, %wei
   %high = func.call @ggml_iq4_nl_block8(%weight, %w_span, %base1, %valid1, %j1) : (buffer, index, index, i1, index) -> (vector<8xf16>)
   template.return %low, %high : vector<8xf16>, vector<8xf16>
 }
+
+func.def inline @ggml_iq4nl_lookup16_i8x16(%codes: vector<16xi8>) -> (vector<16xi8>) {
+  %v0 = scalar.constant -127 : i8
+  %v1 = scalar.constant -104 : i8
+  %v2 = scalar.constant -83 : i8
+  %v3 = scalar.constant -65 : i8
+  %v4 = scalar.constant -49 : i8
+  %v5 = scalar.constant -35 : i8
+  %v6 = scalar.constant -22 : i8
+  %v7 = scalar.constant -10 : i8
+  %v8 = scalar.constant 1 : i8
+  %v9 = scalar.constant 13 : i8
+  %v10 = scalar.constant 25 : i8
+  %v11 = scalar.constant 38 : i8
+  %v12 = scalar.constant 53 : i8
+  %v13 = scalar.constant 69 : i8
+  %v14 = scalar.constant 89 : i8
+  %v15 = scalar.constant 113 : i8
+  %table_low = vector.from_elements %v0, %v1, %v2, %v3, %v4, %v5, %v6, %v7 : vector<8xi8>
+  %table_high = vector.from_elements %v8, %v9, %v10, %v11, %v12, %v13, %v14, %v15 : vector<8xi8>
+  %seven = vector.splati 7 : vector<16xi8>
+  %index = vector.andi %codes, %seven : vector<16xi8>
+  %low = vector.table.lookup %table_low[%index] : vector<8xi8>, vector<16xi8> -> vector<16xi8>
+  %high = vector.table.lookup %table_high[%index] : vector<8xi8>, vector<16xi8> -> vector<16xi8>
+  %is_high = vector.cmpi ugt, %codes, %seven : vector<16xi8> -> vector<16xi1>
+  %values = vector.select %is_high, %high, %low : vector<16xi8>
+  func.return %values : vector<16xi8>
+}

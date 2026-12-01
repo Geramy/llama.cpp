@@ -169,7 +169,7 @@ bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * nod
     const int64_t n_batch = x->ne[2] * x->ne[3];
 
     // Q4_K with 3 to 8 columns: the activations go to int8 blocks and the kernel uses integer dot products.
-    if (w->type == GGML_TYPE_Q4_K && ctx->device->tune->mul_mat_precision.act_int8_xk && x->ne[1] >= ctx->device->tune->mul_mat_xk.int8_min_cols &&
+    if ((w->type == GGML_TYPE_Q4_K || w->type == GGML_TYPE_Q5_K || w->type == GGML_TYPE_IQ4_XS) && ctx->device->tune->mul_mat_precision.act_int8_xk && x->ne[1] >= ctx->device->tune->mul_mat_xk.int8_min_cols &&
         x->ne[1] <= 8 && x->ne[1] <= mv.max_cols && xs[0] == 1 && !k_tail) {
         const int64_t n_sb = w->ne[0] / 256;
         int64_t       slots = 0;
@@ -200,7 +200,7 @@ bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * nod
             }
             ggml_hrx_kernel_desc xdesc;
             xdesc.file   = "matmul/mul_mat_xk8.loom";
-            xdesc.symbol = "ggml_mul_mat_xk8_q4_k";
+            xdesc.symbol = w->type == GGML_TYPE_Q4_K ? "ggml_mul_mat_xk8_q4_k" : w->type == GGML_TYPE_Q5_K ? "ggml_mul_mat_xk8_q5_k" : "ggml_mul_mat_xk8_iq4_xs";
             xdesc.libs   = { "motifs/common.loom", "motifs/float.loom", "motifs/iq3_s.loom", "motifs/iq4.loom", "motifs/kq.loom",
                              "motifs/q3_k.loom", "motifs/q4_0.loom", "motifs/q6_k.loom", "motifs/q8_0.loom",
                              "matmul/lib/mm_core.loom", "matmul/lib/mm_vec.loom" };
