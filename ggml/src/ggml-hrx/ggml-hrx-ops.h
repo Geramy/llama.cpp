@@ -70,6 +70,13 @@ bool ggml_hrx_op_rope(ggml_backend_hrx_context * ctx, const ggml_tensor * node, 
 bool ggml_hrx_supports_soft_max(const ggml_hrx_device_context * dev, const ggml_tensor * op);
 bool ggml_hrx_op_soft_max(ggml_backend_hrx_context * ctx, const ggml_tensor * node, const char * soft_max_kernel);
 
+bool ggml_hrx_supports_flash_attn_ext(const ggml_hrx_device_context * dev, const ggml_tensor * op);
+bool ggml_hrx_op_flash_attn_ext(ggml_backend_hrx_context * ctx,
+                                const ggml_tensor *        node,
+                                const char *               scalar_kernel,
+                                const char *               wmma_kernel,
+                                const char *               reduce_kernel);
+
 bool ggml_hrx_supports_mul_mat(const ggml_hrx_device_context * dev, const ggml_tensor * op);
 bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx,
                          const ggml_tensor *        node,

@@ -20,6 +20,9 @@ set(GGML_HRX_KERNEL_SOURCES
     matmul/mul_mat_xk.loom
     matmul/mul_mat_xk8.loom
     matmul/q8_act.loom
+    flash_attn/flash_attn_ext_f32_f16.loom
+    flash_attn/flash_attn_ext_f32_f16_wmma.loom
+    flash_attn/flash_attn_ext_reduce_f32.loom
 )
 
 set(GGML_HRX_KERNEL_LIBS
@@ -37,6 +40,7 @@ set(GGML_HRX_KERNEL_LIBS
     motifs/q3_k.loom
     motifs/q6_k.loom
     motifs/q8_0.loom
+    motifs/flash_attn.loom
 )
 
 # The device architectures. Each one gets a .loomb file of its target records. The names must match the loom_target values in ggml-hrx-arch.cpp.
