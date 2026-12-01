@@ -46,7 +46,6 @@ struct ggml_hrx_mul_mat_vec_tune {
     int64_t vec_depth;       // At most 4. Pipeline depth of the vec kernels.
     int64_t split_rows;      // Matrices with this many rows or fewer use the split-K kernel. 0 disables it.
     int64_t split_k;         // Waves that share the K range of one row. Divides rows.
-    int64_t int8_act;        // 1: the decode kernel of Q4_K and Q5_K uses int8 activations and integer dot products. 2: IQ4_XS too.
 };
 
 // ggml_mul_mat_xk: matvec for 2 to 8 input columns.

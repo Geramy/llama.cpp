@@ -67,7 +67,6 @@ static constexpr ggml_hrx_tune ggml_hrx_tune_rdna3_5 = [] {
             /* .vec_depth       = */ 2,
             /* .split_rows      = */ 64,
             /* .split_k         = */ 8,
-            /* .int8_act        = */ 0,
         };
     }
     // The workgroup fills the IQ3_S grid table in LDS. Larger workgroups fill it less often.
@@ -113,10 +112,8 @@ static constexpr ggml_hrx_tune ggml_hrx_tune_gfx1201 = [] {
     // A dispatch that fills all wave slots of the device costs approximately 30 us more on gfx1201.
     // 4 workgroups of 256 lanes for each CU use half of the slots.
     t.stream_wg_per_cu = 4;
-    // The integer dot decode kernels are faster on gfx1201.
-    for (int i = 0; i < GGML_TYPE_COUNT; ++i) {
-        t.mul_mat_vec[i].int8_act = 1;
-    }
+    // The integer dot decode kernels of Q4_K and Q5_K are faster on gfx1201.
+    t.mul_mat_precision.act_int8_vec = true;
     t.mul_mat_xk.rows  = 16;
     t.mul_mat_xk.int8_min_cols = 3;
     return t;
