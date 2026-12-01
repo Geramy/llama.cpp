@@ -139,22 +139,6 @@ static bool ggml_hrx_mul_mat_use_wmma(const ggml_tensor * node, const ggml_tenso
     return w->ne[0] % 32 == 0 && xs[0] == 1;
 }
 
-// The matrix-op kernels exist in the F16 format for all types. The I8 kernel exists for Q4_K on gfx12 with K a multiple of 256.
-static bool ggml_hrx_mul_mat_format_has_kernel(const ggml_hrx_device_context * dev, ggml_hrx_matrix_format format, const ggml_tensor * w) {
-    if (format == GGML_HRX_MATRIX_FORMAT_F16) {
-        return true;
-    }
-    if (dev->arch->matrix_op != GGML_HRX_MATRIX_OP_WMMA_GFX12) {
-        return false;
-    }
-    return format == GGML_HRX_MATRIX_FORMAT_I8 && w->type == GGML_TYPE_Q4_K && w->ne[0] % 256 == 0;
-}
-
-static ggml_hrx_matrix_format ggml_hrx_mul_mat_wmma_format(const ggml_hrx_device_context * dev, const ggml_tensor * w) {
-    const ggml_hrx_matrix_format format = dev->tune->mul_mat_precision.prefill_format[w->type];
-    return ggml_hrx_mul_mat_format_has_kernel(dev, format, w) ? format : GGML_HRX_MATRIX_FORMAT_F16;
-}
-
 bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * node) {
     const ggml_tensor * w = node->src[0];
     const ggml_tensor * x = node->src[1];
@@ -280,49 +264,6 @@ bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx, const ggml_tensor * nod
         }
     }
 
-
-    // The I8 kernel uses the 128 x 256 tile. A matmul that leaves compute units idle uses the F16 kernels.
-    const int64_t tiles_256 = ((w->ne[1] + 127) / 128) * ((x->ne[1] + 255) / 256) * n_batch;
-    // The integer kernel reads the input as int8 blocks of 256 values (x_q8k.loom).
-    if (wmma && x->ne[1] >= 64 && tiles_256 >= ctx->device->n_cu && ggml_hrx_mul_mat_wmma_format(ctx->device, w) == GGML_HRX_MATRIX_FORMAT_I8) {
-        const int64_t k      = w->ne[0];
-        const int64_t rows_q = x->ne[1] * n_batch;
-        const size_t  bytes  = (size_t) (rows_q * k + rows_q * (k / 256) * 4 + rows_q * (k / 32) * 2);
-        if (rows_q * k >= INT_MAX / 2 || bytes >= (size_t) INT_MAX) {
-            return false;
-        }
-        const ggml_tensor * q8 = ggml_hrx_scratch(ctx, bytes);
-        if (q8 == nullptr) {
-            return false;
-        }
-        ggml_hrx_kernel_desc qdesc;
-        qdesc.file   = "matmul/x_q8k.loom";
-        qdesc.symbol = "ggml_x_q8k_quantize";
-        qdesc.config.push_back(ggml_hrx_elementwise_wg_config(ctx->device));
-        ggml_hrx_kernel * qkernel = ggml_hrx_get_kernel(ctx->device, qdesc);
-        const int64_t     n_thr   = rows_q * k / 8;
-        if (!ggml_hrx_dispatch(ctx, qkernel, { n_thr },
-                { n_thr, k, x->ne[1], x->ne[2], xs[1], xs[2], xs[3], (int64_t) (ggml_nbytes(x) / sizeof(float)), rows_q },
-                { x, q8 })) {
-            return false;
-        }
-        ggml_hrx_kernel_desc idesc;
-        idesc.file   = "matmul/mul_mat_i8.loom";
-        idesc.symbol = "ggml_mul_mat_i8_q4_k";
-        idesc.libs   = { "motifs/common.loom", "motifs/float.loom", "motifs/iq3_s.loom", "motifs/iq4.loom", "motifs/kq.loom", "motifs/q3_k.loom",
-                         "motifs/q4_0.loom", "motifs/q6_k.loom", "motifs/q8_0.loom", "matmul/lib/mm_core.loom", "matmul/lib/mm_vec.loom",
-                         "matmul/lib/mm_wmma.loom", "motifs/wmma.loom" };
-        idesc.config = { { "ggml.mul_mat.weight_type", std::to_string(ggml_hrx_mul_mat_weight_type(w->type)) } };
-        ggml_hrx_kernel * ikernel = ggml_hrx_get_kernel(ctx->device, idesc);
-        return ggml_hrx_dispatch(ctx, ikernel, { w->ne[1], x->ne[1], n_batch },
-            {
-                k, w->ne[1], x->ne[1], x->ne[2], x->ne[2] / w->ne[2], x->ne[3] / w->ne[3],
-                ws[1], ws[2], ws[3], ggml_hrx_mul_mat_weight_span(w),
-                1, k, x->ne[1] * k, x->ne[1] * k * x->ne[2], rows_q * k,
-                ds[1], ds[2], ds[3], (int64_t) (ggml_nbytes(node) / sizeof(float)),
-            },
-            { w, q8, node });
-    }
 
     // The matrix-op kernels read the input as F16. One pass rounds it for all row tiles.
     const ggml_tensor * x_bind = x;

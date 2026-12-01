@@ -10,21 +10,8 @@ enum ggml_hrx_matrix_op {
     GGML_HRX_MATRIX_OP_WMMA_GFX12, // The operand layout is different from gfx11. The WMMA motifs have gfx12 providers.
 };
 
-// Element format of the matrix operands of the prefill matmul. The values are bit positions of ggml_hrx_arch::matrix_formats.
-enum ggml_hrx_matrix_format {
-    GGML_HRX_MATRIX_FORMAT_F16,
-    GGML_HRX_MATRIX_FORMAT_I8,
-    GGML_HRX_MATRIX_FORMAT_COUNT,
-};
-
-static constexpr uint32_t ggml_hrx_matrix_format_bit(ggml_hrx_matrix_format f) {
-    return 1u << (unsigned) f;
-}
-
 // Precision choices. Only the tune of the architecture sets them.
 struct ggml_hrx_mul_mat_precision_tune {
-    // Index: the weight tensor type. The element format of the matrix-op prefill matmul. A type without a kernel in the format uses F16.
-    ggml_hrx_matrix_format prefill_format[GGML_TYPE_COUNT];
     bool act_int8_vec; // One input column: int8 activations and an integer dot.
     bool act_int8_xk;  // 2 to 8 input columns: the same for the xk kernels.
 };
@@ -105,7 +92,6 @@ struct ggml_hrx_arch {
     bool                  wave32;
     bool                  wave64;
     ggml_hrx_matrix_op    matrix_op;
-    uint32_t              matrix_formats;    // Bit mask of the formats that the hardware has matrix ops for.
     uint32_t              max_workgroups_yz; // Workgroup count limit in y and z.
     const ggml_hrx_tune * tune;
 };
@@ -113,4 +99,3 @@ struct ggml_hrx_arch {
 // Returns nullptr if the backend does not support the architecture.
 const ggml_hrx_arch * ggml_hrx_arch_find(const char * name);
 
-const char * ggml_hrx_matrix_format_name(ggml_hrx_matrix_format format);
