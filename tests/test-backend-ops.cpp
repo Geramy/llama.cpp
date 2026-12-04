@@ -16425,6 +16425,13 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_perf() {
     // Same for the Qwen2.5-VL head size
     test_cases.emplace_back(new test_flash_attn_ext(80, 80, 16, {1, 1}, 4096, 4096, false, false, 0, 0, GGML_PREC_F32, GGML_TYPE_F16, GGML_TYPE_F16));
 
+    // Qwen3.8 27B full attention decode and MTP draft verify across KV depths.
+    for (int64_t kv : {8192, 32768, 131072}) {
+        for (int64_t nq : {1, 4}) {
+            test_cases.emplace_back(new test_flash_attn_ext(256, 256, 4, {6, 1}, kv, nq, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_F16, GGML_TYPE_F16));
+        }
+    }
+
     // GCN sparse attention break-even for multiple query tokens.
     for (int64_t kv : {16384, 32768, 65536}) {
         for (int64_t nq : {1, 2, 4, 8, 16, 32, 64}) {
