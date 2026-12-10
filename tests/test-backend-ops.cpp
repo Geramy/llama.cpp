@@ -16753,6 +16753,11 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_perf() {
         test_cases.emplace_back(new test_pad(GGML_TYPE_F32, { 5120, n, 1, 1 }, 3, 0, false));
     }
 
+    // Qwen3.8 27B MTP verify: gated delta net replay of 1 to 4 pending tokens
+    for (int64_t n_pend : {1, 2, 4}) {
+        test_cases.emplace_back(new test_gated_delta_net_replay(16, 128, 4, 1, 3, false, n_pend, false));
+    }
+
     // LoRA at prefill: B is [rank, n_out], so K = rank
     for (int64_t k : {16, 32, 48, 64}) {
         test_cases.emplace_back(new test_mul_mat(GGML_TYPE_F16, GGML_TYPE_F32, 2048, 512, k, {1, 1}, {1, 1}));
