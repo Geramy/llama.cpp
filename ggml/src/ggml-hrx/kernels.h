@@ -89,6 +89,18 @@ inline constexpr const char * get_rows_q4_k = ggml_hrx_symbol_get_rows_q4_k;
 // softmax/soft_max_f32.loom
 inline constexpr const char * soft_max_f32 = ggml_hrx_symbol_soft_max_f32;
 
+// matmul/mul_mat.loom
+inline constexpr const char * mul_mat_vec = ggml_hrx_symbol_mul_mat_vec;
+
+// matmul/x_f16.loom
+inline constexpr const char * x_f16_mul_mat_x_f16 = ggml_hrx_symbol_x_f16_mul_mat_x_f16;
+
+// matmul/mul_mat_wmma.loom
+inline constexpr const char * mul_mat_wmma128 = ggml_hrx_symbol_mul_mat_wmma128;
+
+// matmul/mul_mat_wmma.loom
+inline constexpr const char * mul_mat_wmma256c = ggml_hrx_symbol_mul_mat_wmma256c;
+
 } // namespace ggml_hrx_kernels
 
 // The target records of each device architecture: @ggml_wave32, @ggml_wave64, @ggml_gfx11 and @ggml_gfx12.

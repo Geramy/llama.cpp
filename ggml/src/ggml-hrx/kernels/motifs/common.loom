@@ -1,4 +1,4 @@
-// Raw loads and decodes that the weight formats use.
+// Raw loads and byte decodes that several formats use.
 
 template.decl @ggml.u8.affine4(%word: i32, %scale: f32, %bias: f32) -> (vector<4xf32>)
 
@@ -10,6 +10,23 @@ template.def<@ggml.u8.affine4> device @ggml_u8_affine4(%word: i32, %scale: f32, 
   %bias_vector = vector.splat %bias : vector<4xf32>
   %result = vector.fmaf %values, %scale_vector, %bias_vector : vector<4xf32>
   template.return %result : vector<4xf32>
+}
+
+template.decl @ggml.mem.word(%weight: buffer, %span: index, %index: index) -> (i32)
+
+template.def<@ggml.mem.word> device @ggml_mem_word(%weight: buffer, %span: index, %index: index) -> (i32) {
+  %c0_offset = index.constant 0 : offset
+  %c0_i32 = scalar.constant 0 : i32
+  %words = buffer.view %weight[%c0_offset] : buffer -> view<[%span]xi32>
+  %off = index.assume %index [range(%index, 0, 2147483646)] : index
+  %ok = index.cmp ult, %off, %span : index
+  %value = scf.if %ok -> (i32) {
+    %loaded = view.load %words[%off] : view<[%span]xi32> -> i32
+    scf.yield %loaded : i32
+  } else {
+    scf.yield %c0_i32 : i32
+  }
+  template.return %value : i32
 }
 
 template.decl @ggml.mem.half(%weight: buffer, %span: index, %index: index) -> (i16)
@@ -42,12 +59,142 @@ template.def<@ggml.mem.half_word> device @ggml_mem_half_word(%weight: buffer, %s
   template.return %word : vector<1xi32>
 }
 
-template.decl @ggml.f16.bits_f32(%bits: i16) -> (f32)
+func.def inline @ggml_hrx_pack8_f16(%a: vector<4xf32>, %b: vector<4xf32>) -> (vector<8xf16>) {
+  %values = vector.concat<0> %a, %b : vector<4xf32>, vector<4xf32> -> vector<8xf32>
+  %values_f16 = vector.fptrunc %values : vector<8xf32> to vector<8xf16>
+  func.return %values_f16 : vector<8xf16>
+}
 
-template.def<@ggml.f16.bits_f32> device @ggml_f16_bits_f32(%bits: i16) -> (f32) {
-  %bits_vector = vector.from_elements %bits : vector<1xi16>
-  %half_vector = vector.bitcast %bits_vector : vector<1xi16> to vector<1xf16>
-  %half = vector.extract %half_vector[0] : vector<1xf16> -> f16
-  %value = scalar.extf %half : f16 to f32
-  template.return %value : f32
+func.def inline @ggml_hrx_offsets16(%part: index) -> (index, index, index, index) {
+  %c4 = index.constant 4 : index
+  %c8 = index.constant 8 : index
+  %c12 = index.constant 12 : index
+  %c16 = index.constant 16 : index
+  %part_in = index.assume %part [range(%part, 0, 15)] : index
+  %o0 = index.mul %part_in, %c16 : index
+  %o1 = index.add %o0, %c4 : index
+  %o2 = index.add %o0, %c8 : index
+  %o3 = index.add %o0, %c12 : index
+  func.return %o0, %o1, %o2, %o3 : index, index, index, index
+}
+
+// Loads 2 values without a guard: a guard merge waits for the data immediately.
+// An index out of range is clamped. The result is zero if ok is false.
+func.def inline @ggml_hrx_ld_words2(%weight: buffer, %span: index, %index: index, %ok: i1) -> (vector<2xi32>) {
+  %cn1 = index.constant 1 : index
+  %cn = index.constant 2 : index
+  %c0_offset = index.constant 0 : offset
+  %zero_idx = index.constant 0 : index
+  %zero = vector.splati 0 : vector<2xi32>
+  %span_b = index.assume %span [range(%span, 2, 2147483647)] : index
+  %limit0 = index.sub %span_b, %cn1 : index
+  %index_b = index.assume %index [range(%index, 0, 2147483646)] : index
+  %clamped0 = scf.select %ok, %index_b, %zero_idx : index
+  %clamped, %limit = index.assume %clamped0, %limit0 [lt(%clamped0, %limit0)] : index, index
+  %extent = index.add %limit, %cn1 : index
+  %view = buffer.view %weight[%c0_offset] : buffer -> view<[%extent]xi32>
+  %v = vector.load %view[%clamped] : view<[%extent]xi32> -> vector<2xi32>
+  %mask = vector.splat %ok : vector<2xi1>
+  %r = vector.select %mask, %v, %zero : vector<2xi32>
+  func.return %r : vector<2xi32>
+}
+
+// Loads 4 values without a guard: a guard merge waits for the data immediately.
+// An index out of range is clamped. The result is zero if ok is false.
+func.def inline @ggml_hrx_ld_words4(%weight: buffer, %span: index, %index: index, %ok: i1) -> (vector<4xi32>) {
+  %cn1 = index.constant 3 : index
+  %cn = index.constant 4 : index
+  %c0_offset = index.constant 0 : offset
+  %zero_idx = index.constant 0 : index
+  %zero = vector.splati 0 : vector<4xi32>
+  %span_b = index.assume %span [range(%span, 4, 2147483647)] : index
+  %limit0 = index.sub %span_b, %cn1 : index
+  %index_b = index.assume %index [range(%index, 0, 2147483646)] : index
+  %clamped0 = scf.select %ok, %index_b, %zero_idx : index
+  %clamped, %limit = index.assume %clamped0, %limit0 [lt(%clamped0, %limit0)] : index, index
+  %extent = index.add %limit, %cn1 : index
+  %view = buffer.view %weight[%c0_offset] : buffer -> view<[%extent]xi32>
+  %v = vector.load %view[%clamped] : view<[%extent]xi32> -> vector<4xi32>
+  %mask = vector.splat %ok : vector<4xi1>
+  %r = vector.select %mask, %v, %zero : vector<4xi32>
+  func.return %r : vector<4xi32>
+}
+
+// Loads 2 values without a guard: a guard merge waits for the data immediately.
+// An index out of range is clamped. The result is zero if ok is false.
+func.def inline @ggml_hrx_ld_halves2(%weight: buffer, %span: index, %index: index, %ok: i1) -> (vector<2xi16>) {
+  %cn1 = index.constant 1 : index
+  %cn = index.constant 2 : index
+  %c0_offset = index.constant 0 : offset
+  %zero_idx = index.constant 0 : index
+  %zero = vector.splati 0 : vector<2xi16>
+  %span_b = index.assume %span [range(%span, 2, 2147483647)] : index
+  %limit0 = index.sub %span_b, %cn1 : index
+  %index_b = index.assume %index [range(%index, 0, 2147483646)] : index
+  %clamped0 = scf.select %ok, %index_b, %zero_idx : index
+  %clamped, %limit = index.assume %clamped0, %limit0 [lt(%clamped0, %limit0)] : index, index
+  %extent = index.add %limit, %cn1 : index
+  %view = buffer.view %weight[%c0_offset] : buffer -> view<[%extent]xi16>
+  %v = vector.load %view[%clamped] : view<[%extent]xi16> -> vector<2xi16>
+  %mask = vector.splat %ok : vector<2xi1>
+  %r = vector.select %mask, %v, %zero : vector<2xi16>
+  func.return %r : vector<2xi16>
+}
+
+// Loads 4 values without a guard: a guard merge waits for the data immediately.
+// An index out of range is clamped. The result is zero if ok is false.
+func.def inline @ggml_hrx_ld_halves4(%weight: buffer, %span: index, %index: index, %ok: i1) -> (vector<4xi16>) {
+  %cn1 = index.constant 3 : index
+  %cn = index.constant 4 : index
+  %c0_offset = index.constant 0 : offset
+  %zero_idx = index.constant 0 : index
+  %zero = vector.splati 0 : vector<4xi16>
+  %span_b = index.assume %span [range(%span, 4, 2147483647)] : index
+  %limit0 = index.sub %span_b, %cn1 : index
+  %index_b = index.assume %index [range(%index, 0, 2147483646)] : index
+  %clamped0 = scf.select %ok, %index_b, %zero_idx : index
+  %clamped, %limit = index.assume %clamped0, %limit0 [lt(%clamped0, %limit0)] : index, index
+  %extent = index.add %limit, %cn1 : index
+  %view = buffer.view %weight[%c0_offset] : buffer -> view<[%extent]xi16>
+  %v = vector.load %view[%clamped] : view<[%extent]xi16> -> vector<4xi16>
+  %mask = vector.splat %ok : vector<4xi1>
+  %r = vector.select %mask, %v, %zero : vector<4xi16>
+  func.return %r : vector<4xi16>
+}
+
+// Loads 8 values without a guard: a guard merge waits for the data immediately.
+// An index out of range is clamped. The result is zero if ok is false.
+func.def inline @ggml_hrx_ld_halves8(%weight: buffer, %span: index, %index: index, %ok: i1) -> (vector<8xi16>) {
+  %cn1 = index.constant 7 : index
+  %cn = index.constant 8 : index
+  %c0_offset = index.constant 0 : offset
+  %zero_idx = index.constant 0 : index
+  %zero = vector.splati 0 : vector<8xi16>
+  %span_b = index.assume %span [range(%span, 8, 2147483647)] : index
+  %limit0 = index.sub %span_b, %cn1 : index
+  %index_b = index.assume %index [range(%index, 0, 2147483646)] : index
+  %clamped0 = scf.select %ok, %index_b, %zero_idx : index
+  %clamped, %limit = index.assume %clamped0, %limit0 [lt(%clamped0, %limit0)] : index, index
+  %extent = index.add %limit, %cn1 : index
+  %view = buffer.view %weight[%c0_offset] : buffer -> view<[%extent]xi16>
+  %v = vector.load %view[%clamped] : view<[%extent]xi16> -> vector<8xi16>
+  %mask = vector.splat %ok : vector<8xi1>
+  %r = vector.select %mask, %v, %zero : vector<8xi16>
+  func.return %r : vector<8xi16>
+}
+
+// Loads one half without a guard. See ggml_hrx_ld_halves4.
+func.def inline @ggml_hrx_ld_half(%weight: buffer, %span: index, %index: index, %ok: i1) -> (i16) {
+  %c1 = index.constant 1 : index
+  %c0_offset = index.constant 0 : offset
+  %zero_idx = index.constant 0 : index
+  %zero = scalar.constant 0 : i16
+  %span_b = index.assume %span [range(%span, 1, 2147483647)] : index
+  %index_b = index.assume %index [range(%index, 0, 2147483646)] : index
+  %clamped0 = scf.select %ok, %index_b, %zero_idx : index
+  %clamped, %limit = index.assume %clamped0, %span_b [lt(%clamped0, %span_b)] : index, index
+  %view = buffer.view %weight[%c0_offset] : buffer -> view<[%limit]xi16>
+  %v = view.load %view[%clamped] : view<[%limit]xi16> -> i16
+  %r = scf.select %ok, %v, %zero : i16
+  func.return %r : i16
 }
