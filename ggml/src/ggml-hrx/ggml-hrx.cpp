@@ -376,6 +376,7 @@ bool ggml_hrx_dispatch(ggml_backend_hrx_context * ctx, ggml_hrx_kernel * kernel,
 }
 
 const ggml_tensor * ggml_hrx_scratch(ggml_backend_hrx_context * ctx, size_t size) {
+    ctx->scratch_uses++;
     if (ctx->scratch.empty() || ggml_backend_buffer_get_size(ctx->scratch.back()) < size) {
         // Dispatches in flight can use the old buffer. The context frees it at the end.
         size = std::max(size, 2 * (ctx->scratch.empty() ? 0 : ggml_backend_buffer_get_size(ctx->scratch.back())));
@@ -476,6 +477,7 @@ static void ggml_backend_hrx_synchronize(ggml_backend_t backend) {
 
 // Make the backend stream wait for the uploads recorded in buffer_stream.
 static bool ggml_hrx_wait_uploads(ggml_backend_hrx_context * ctx) {
+    ctx->q8_valid = false;
     ggml_hrx_device_context * dev = ctx->device;
     hrx_timeline_point_t      point;
     {
@@ -582,6 +584,9 @@ static bool ggml_hrx_op_fill(ggml_backend_hrx_context * ctx, const ggml_tensor *
 }
 
 static bool ggml_hrx_compute_node(ggml_backend_hrx_context * ctx, const ggml_tensor * node) {
+    if (node->op != GGML_OP_MUL_MAT) {
+        ctx->q8_valid = false;
+    }
     switch (node->op) {
         case GGML_OP_FILL:     return ggml_hrx_op_fill(ctx, node);
         case GGML_OP_ADD:
@@ -892,6 +897,10 @@ static std::unique_ptr<ggml_hrx_device_context> ggml_hrx_init_device(hrx_device_
     }
     if (!GGML_HRX_CHECK(hrx_stream_create(ctx->stream_queue, 0, &ctx->buffer_stream))) {
         return nullptr;
+    }
+    {
+        const ggml_hrx_mul_mat_precision_tune & p = ctx->tune->mul_mat_precision;
+        GGML_LOG_INFO("ggml_hrx: %s %s: int8 activations vec=%s xk=%s\n", ctx->name.c_str(), info->name, p.act_int8_vec ? "on" : "off", p.act_int8_xk ? "on" : "off");
     }
     return ctx;
 }

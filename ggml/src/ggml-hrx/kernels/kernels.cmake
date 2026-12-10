@@ -16,6 +16,10 @@ set(GGML_HRX_KERNEL_SOURCES
     rows/get_rows_q4_k.loom
     softmax/soft_max_f32.loom
     matmul/x_f16.loom
+    matmul/mul_mat_q8.loom
+    matmul/mul_mat_xk.loom
+    matmul/mul_mat_xk8.loom
+    matmul/q8_act.loom
 )
 
 set(GGML_HRX_KERNEL_LIBS
