@@ -1,7 +1,7 @@
 // Weights and activations are rounded to f16. The sums are in f32.
 // The launch arguments are the same as in mul_mat.loom. The caller makes sure that K is a multiple of 32 and that x_s0 is 1.
 
-config.decl @ggml.mul_mat.weight_type : %value: index where [range(%value, 0, 9)]
+config.decl @ggml.mul_mat.weight_type : %value: index where [range(%value, 0, 11)]
 
 target.decl @ggml_wave32
 
@@ -14,6 +14,10 @@ template.decl @ggml.mma.k64_4x2(%x_stage: buffer, %w_stage: buffer, %col0: index
 func.decl @ggml_hrx_mm_wmma_stage_weights64(%wtype: index, %weight: buffer, %lut: buffer, %w_span: index, %row_base: index, %row_valid: i1, %k: index, %k_size: index, %w_stage: buffer)
 
 func.decl @ggml_hrx_mm_wmma_stage_input64(%input: buffer, %x_span: index, %col_base: index, %col_valid: i1, %k: index, %k_size: index, %x_stage: buffer)
+
+func.decl @ggml_iq3s_lut_init(%lut: buffer, %t: index, %wg_size: index, %n: index)
+
+func.decl @ggml_iq3s_lut_init256(%lut: buffer, %t: index)
 
 func.decl @ggml_hrx_mm_wmma_stage_input128(%input: buffer, %x_span: index, %col_base: index, %col_valid: i1, %k: index, %k_size: index, %x_stage: buffer)
 
@@ -75,8 +79,16 @@ kernel.def target(@ggml_wave32) export("ggml_mul_mat_wmma") @ggml_mul_mat_wmma(%
   %weight_noalias, %input_noalias, %dst_noalias = buffer.assume.noalias %weight, %input, %dst : buffer, buffer, buffer
   %w_stage = buffer.alloca<workgroup> align(16) %w_stage_bytes : buffer
   %x_stage = buffer.alloca<workgroup> align(16) %x_stage_bytes : buffer
+  %lut_wg = index.constant 256 : index
   %lut_bytes = index.constant 2048 : offset
   %lut = buffer.alloca<workgroup> align(16) %lut_bytes : buffer
+  %lut_c11 = index.constant 11 : index
+  %lut_c512 = index.constant 512 : index
+  %lut_is = index.cmp eq, %wtype, %lut_c11 : index
+  scf.if %lut_is {
+    func.call @ggml_iq3s_lut_init256(%lut, %t) : (buffer, index)
+  }
+  kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
 
   %i12 = index.rem %batch, %ne12 : index
   %i13 = index.div %batch, %ne12 : index
@@ -185,8 +197,16 @@ kernel.def target(@ggml_wave32) export("ggml_mul_mat_wmma128") @ggml_mul_mat_wmm
   %weight_noalias, %input_noalias, %dst_noalias = buffer.assume.noalias %weight, %input, %dst : buffer, buffer, buffer
   %w_stage = buffer.alloca<workgroup> align(16) %w_stage_bytes : buffer
   %x_stage = buffer.alloca<workgroup> align(16) %x_stage_bytes : buffer
+  %lut_wg = index.constant 256 : index
   %lut_bytes = index.constant 2048 : offset
   %lut = buffer.alloca<workgroup> align(16) %lut_bytes : buffer
+  %lut_c11 = index.constant 11 : index
+  %lut_c512 = index.constant 512 : index
+  %lut_is = index.cmp eq, %wtype, %lut_c11 : index
+  scf.if %lut_is {
+    func.call @ggml_iq3s_lut_init256(%lut, %t) : (buffer, index)
+  }
+  kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
 
   %i12 = index.rem %batch, %ne12 : index
   %i13 = index.div %batch, %ne12 : index
@@ -307,8 +327,19 @@ kernel.def target(@ggml_wave32) export("ggml_mul_mat_wmma256c") @ggml_mul_mat_wm
   %weight_noalias, %input_noalias, %dst_noalias = buffer.assume.noalias %weight, %input, %dst : buffer, buffer, buffer
   %w_stage = buffer.alloca<workgroup> align(16) %w_stage_bytes : buffer
   %x_stage = buffer.alloca<workgroup> align(16) %x_stage_bytes : buffer
+  %lut_wg = index.constant 256 : index
   %lut_bytes = index.constant 2048 : offset
   %lut = buffer.alloca<workgroup> align(16) %lut_bytes : buffer
+  %lut_c11 = index.constant 11 : index
+  %lut_c512 = index.constant 512 : index
+  %lut_is = index.cmp eq, %wtype, %lut_c11 : index
+  scf.if %lut_is {
+    %lut_lo = index.cmp ult, %t, %lut_wg : index
+    scf.if %lut_lo {
+      func.call @ggml_iq3s_lut_init256(%lut, %t) : (buffer, index)
+    }
+  }
+  kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
 
   %i12 = index.rem %batch, %ne12 : index
   %i13 = index.div %batch, %ne12 : index

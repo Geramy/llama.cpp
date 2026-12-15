@@ -27,8 +27,10 @@ set(GGML_HRX_KERNEL_LIBS
     motifs/wmma.loom
     motifs/reduce.loom
     motifs/float.loom
+    motifs/iq3_s.loom
     motifs/iq4.loom
     motifs/kq.loom
+    motifs/q3_k.loom
     motifs/q6_k.loom
     motifs/q8_0.loom
 )

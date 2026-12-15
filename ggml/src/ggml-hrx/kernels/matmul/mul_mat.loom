@@ -1,7 +1,7 @@
 // Weight strides and span are in weight units (see lib/mm_core.loom). Input and dst strides are in elements.
 // All kernels have the same launch arguments.
 
-config.decl @ggml.mul_mat.weight_type : %value: index where [range(%value, 0, 9)]
+config.decl @ggml.mul_mat.weight_type : %value: index where [range(%value, 0, 11)]
 
 // ggml_mul_mat_vec and ggml_mul_mat_vec_xs unroll one accumulator for each column.
 config.decl @ggml.mul_mat.vec_cols : %value: index where [range(%value, 1, 8)]
@@ -25,6 +25,10 @@ target.decl @ggml_wave64
 target.decl @ggml_wave32
 
 // @ggml.weight.offsets16 gives the same offsets as @ggml.weight.part16.
+func.decl @ggml_iq3s_lut_init(%lut: buffer, %t: index, %wg_size: index, %n: index)
+
+func.decl @ggml_iq3s_lut_init256(%lut: buffer, %t: index)
+
 func.decl @ggml_iq4_lut_init(%lut: buffer, %t: index, %enable: i1)
 
 template.decl @ggml.weight.offsets16(%wtype: index, %part: index) -> (index, index, index, index)
@@ -130,8 +134,13 @@ kernel.def target(@ggml_wave32) export("ggml_mul_mat_vec") @ggml_mul_mat_vec(%n_
   %weight_noalias, %input_noalias, %dst_noalias = buffer.assume.noalias %weight, %input, %dst : buffer, buffer, buffer
   %lut_bytes = index.constant 2048 : offset
   %lut = buffer.alloca<workgroup> align(16) %lut_bytes : buffer
+  %lut_c11 = index.constant 11 : index
   %lut_c8 = index.constant 8 : index
   %lut_c9 = index.constant 9 : index
+  %lut_c512 = index.constant 512 : index
+  %lut_is = index.cmp eq, %wtype, %lut_c11 : index
+  %lut_n = scf.select %lut_is, %lut_c512, %c0 : index
+  func.call @ggml_iq3s_lut_init(%lut, %t, %wg_size, %lut_n) : (buffer, index, index, index)
   %lut_is_iq4 = index.cmp eq, %wtype, %lut_c8 : index
   %lut_is_nl = index.cmp eq, %wtype, %lut_c9 : index
   %lut_iq4 = scf.select %lut_is_iq4, %true, %lut_is_nl : i1
@@ -350,10 +359,17 @@ kernel.def target(@ggml_wave32) export("ggml_mul_mat_vec_xs") @ggml_mul_mat_vec_
   %batch = kernel.workgroup.id<z> : index
   %weight_noalias, %input_noalias, %dst_noalias = buffer.assume.noalias %weight, %input, %dst : buffer, buffer, buffer
   %stage = buffer.alloca<workgroup> align(16) %stage_bytes : buffer
+  %lut_wg = index.constant 256 : index
   %lut_bytes = index.constant 2048 : offset
   %lut = buffer.alloca<workgroup> align(16) %lut_bytes : buffer
+  %lut_c11 = index.constant 11 : index
   %lut_c8 = index.constant 8 : index
   %lut_c9 = index.constant 9 : index
+  %lut_c512 = index.constant 512 : index
+  %lut_is = index.cmp eq, %wtype, %lut_c11 : index
+  scf.if %lut_is {
+    func.call @ggml_iq3s_lut_init256(%lut, %t) : (buffer, index)
+  }
   %lut_is_iq4 = index.cmp eq, %wtype, %lut_c8 : index
   %lut_is_nl = index.cmp eq, %wtype, %lut_c9 : index
   %lut_iq4 = scf.select %lut_is_iq4, %true, %lut_is_nl : i1
