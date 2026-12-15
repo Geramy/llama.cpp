@@ -22,18 +22,22 @@ static int ggml_hrx_mul_mat_weight_type(ggml_type type) {
         case GGML_TYPE_Q5_K:   return 5;
         case GGML_TYPE_Q6_K:   return 6;
         case GGML_TYPE_Q4_K:   return 7;
+        case GGML_TYPE_IQ4_XS: return 8;
+        case GGML_TYPE_IQ4_NL: return 9;
         default:               return -1;
     }
 }
 
-// The blocks of Q4_0, Q8_0 and Q6_K have only 2-byte alignment.
+// The blocks of Q4_0, Q8_0, Q6_K, IQ4_XS and IQ4_NL have only 2-byte alignment.
 static size_t ggml_hrx_mul_mat_weight_unit(ggml_type type) {
     switch (type) {
         case GGML_TYPE_Q4_K:
         case GGML_TYPE_Q5_K:   return 4;
         case GGML_TYPE_Q4_0:
         case GGML_TYPE_Q8_0:
-        case GGML_TYPE_Q6_K:   return 2;
+        case GGML_TYPE_Q6_K:
+        case GGML_TYPE_IQ4_XS:
+        case GGML_TYPE_IQ4_NL: return 2;
         default:               return ggml_type_size(type);
     }
 }
@@ -105,6 +109,8 @@ static bool ggml_hrx_mul_mat_use_wmma(const ggml_tensor * node, const ggml_tenso
         case GGML_TYPE_Q5_K:
         case GGML_TYPE_Q6_K:
         case GGML_TYPE_Q8_0:
+        case GGML_TYPE_IQ4_XS:
+        case GGML_TYPE_IQ4_NL:
             break;
         default:
             return false;
@@ -135,9 +141,9 @@ bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx,
     // The vector kernels read K in 256-value superblocks with 4-wide activation loads.
     // The choice does not depend on the column count. Thus a column gets the same result for each batch size.
     const bool k_tail = w->ne[0] % 256 != 0;
-    // The vec_xs kernel reads a partial last superblock only for quantized weights.
+    // The vec_xs kernel reads a partial last superblock only for quantized weights. IQ4_NL does not build with it.
     const bool vec_xs = x->ne[1] <= mv.max_cols && w->ne[0] <= mv.xs_max_k && xs[0] == 1 &&
-                        (!k_tail || ggml_is_quantized(w->type));
+                        (!k_tail || (ggml_is_quantized(w->type) && w->type != GGML_TYPE_IQ4_NL));
     const bool vec    = !vec_xs && x->ne[1] <= mv.max_cols && !k_tail && xs[0] == 1;
     const bool wmma   = x->ne[1] > mv.max_cols && ggml_hrx_mul_mat_wmma_arch(ctx->device) &&
                         ggml_hrx_mul_mat_use_wmma(node, w, xs);

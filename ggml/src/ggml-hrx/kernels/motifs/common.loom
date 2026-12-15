@@ -59,6 +59,25 @@ template.def<@ggml.mem.half_word> device @ggml_mem_half_word(%weight: buffer, %s
   template.return %word : vector<1xi32>
 }
 
+func.def inline @ggml_hrx_pack8_f16(%a: vector<4xf32>, %b: vector<4xf32>) -> (vector<8xf16>) {
+  %values = vector.concat<0> %a, %b : vector<4xf32>, vector<4xf32> -> vector<8xf32>
+  %values_f16 = vector.fptrunc %values : vector<8xf32> to vector<8xf16>
+  func.return %values_f16 : vector<8xf16>
+}
+
+func.def inline @ggml_hrx_offsets16(%part: index) -> (index, index, index, index) {
+  %c4 = index.constant 4 : index
+  %c8 = index.constant 8 : index
+  %c12 = index.constant 12 : index
+  %c16 = index.constant 16 : index
+  %part_in = index.assume %part [range(%part, 0, 15)] : index
+  %o0 = index.mul %part_in, %c16 : index
+  %o1 = index.add %o0, %c4 : index
+  %o2 = index.add %o0, %c8 : index
+  %o3 = index.add %o0, %c12 : index
+  func.return %o0, %o1, %o2, %o3 : index, index, index, index
+}
+
 // Loads 2 values without a guard: a guard merge waits for the data immediately.
 // An index out of range is clamped. The result is zero if ok is false.
 func.def inline @ggml_hrx_ld_words2(%weight: buffer, %span: index, %index: index, %ok: i1) -> (vector<2xi32>) {
