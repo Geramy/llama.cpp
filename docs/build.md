@@ -466,9 +466,13 @@ cmake --build build --config Release
 
 The devices are named `HRX0`, `HRX1`, ... Use `--list-devices` to show them and `--device HRX0` to select one.
 
-This version of the backend targets TinyStories-15M (`stories15M-q4_0.gguf`, the model of the llama.cpp tests). It supports only these ops:
+The backend runs every computed node of the graph of dense and hybrid (gated delta net) transformer models on the device, for example Qwen3.8-27B (`qwen35` architecture, Q4_K_M mix) with its MTP draft layer. It supports these ops:
 
-* `MUL_MAT` with Q4_0 weights and F32 activations
+* `ADD`, `SUB`, `MUL`, `DIV`, `SCALE`, `CONCAT` and `PAD` with F32 data, `UNARY` (`NEG`, `ABS`, `RELU`, `EXP`, `SIGMOID`, `SILU` and `SOFTPLUS`) and `GLU` (`SWIGLU`) with F32 data
+* `RMS_NORM`, `L2_NORM`, `ROPE`, `SOFT_MAX` and `GET_ROWS` (F32 and Q4_K) with F32 data
+* `MUL_MAT` with F32 activations and F32, F16, BF16, Q4_0, Q4_K, Q5_K, Q6_K, Q8_0, IQ4_XS, IQ4_NL, Q3_K or IQ3_S weights
+* `FLASH_ATTN_EXT` with an F32 query, F16 K and V and head sizes up to 256
+* `SSM_CONV` and `GATED_DELTA_NET` with F32 data
 * `SET_ROWS`, `CPY`, `DUP` and `CONT` (F32 to F32 or F16) and `FILL` (F32 and F16). llama.cpp runs these ops in place on the KV cache and the recurrent state in GPU memory. The CPU cannot run them there.
 
 All other ops and types run on the CPU.
