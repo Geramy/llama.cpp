@@ -77,6 +77,15 @@ bool ggml_hrx_op_flash_attn_ext(ggml_backend_hrx_context * ctx,
                                 const char *               wmma_kernel,
                                 const char *               reduce_kernel);
 
+bool ggml_hrx_supports_ssm_conv(const ggml_hrx_device_context * dev, const ggml_tensor * op);
+bool ggml_hrx_op_ssm_conv(ggml_backend_hrx_context * ctx,
+                          const ggml_tensor *        node,
+                          const char *               ssm_conv_kernel,
+                          const char *               tiled_kernel);
+
+bool ggml_hrx_supports_gated_delta_net(const ggml_hrx_device_context * dev, const ggml_tensor * op);
+bool ggml_hrx_op_gated_delta_net(ggml_backend_hrx_context * ctx, const ggml_tensor * node, const char * gated_delta_net_kernel);
+
 bool ggml_hrx_supports_mul_mat(const ggml_hrx_device_context * dev, const ggml_tensor * op);
 bool ggml_hrx_op_mul_mat(ggml_backend_hrx_context * ctx,
                          const ggml_tensor *        node,

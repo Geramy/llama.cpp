@@ -23,6 +23,8 @@ set(GGML_HRX_KERNEL_SOURCES
     flash_attn/flash_attn_ext_f32_f16.loom
     flash_attn/flash_attn_ext_f32_f16_wmma.loom
     flash_attn/flash_attn_ext_reduce_f32.loom
+    gated_delta_net/gated_delta_net_f32.loom
+    ssm_conv/ssm_conv_f32.loom
 )
 
 set(GGML_HRX_KERNEL_LIBS
