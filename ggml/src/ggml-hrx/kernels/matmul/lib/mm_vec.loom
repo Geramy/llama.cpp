@@ -90,3 +90,26 @@ func.def inline @ggml_hrx_mv_dot16(%use: i1, %w0: vector<4xf32>, %w1: vector<4xf
   }
   func.return %result : f32
 }
+
+func.def inline @ggml_hrx_mv_xload_plain(%input: buffer, %x_base: index, %sb: index, %o0: index, %o1: index, %o2: index, %o3: index) -> (vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>) {
+  %c256 = index.constant 256 : index
+  %b4 = index.constant 4 : offset
+  %sb_values = index.mul %sb, %c256 : index
+  %x_index = index.add %x_base, %sb_values : index
+  %x_byte = index.scale %x_index, %b4 : index, offset -> offset
+  %x_view = buffer.view %input[%x_byte] : buffer -> view<256xf32>
+  %x0 = vector.load %x_view[%o0] : view<256xf32> -> vector<4xf32>
+  %x1 = vector.load %x_view[%o1] : view<256xf32> -> vector<4xf32>
+  %x2 = vector.load %x_view[%o2] : view<256xf32> -> vector<4xf32>
+  %x3 = vector.load %x_view[%o3] : view<256xf32> -> vector<4xf32>
+  func.return %x0, %x1, %x2, %x3 : vector<4xf32>, vector<4xf32>, vector<4xf32>, vector<4xf32>
+}
+
+func.def inline @ggml_hrx_mv_fma16(%acc: vector<4xf32>, %use: i1, %w0: vector<4xf32>, %w1: vector<4xf32>, %w2: vector<4xf32>, %w3: vector<4xf32>, %x0: vector<4xf32>, %x1: vector<4xf32>, %x2: vector<4xf32>, %x3: vector<4xf32>) -> (vector<4xf32>) {
+  %acc0 = vector.fmaf %w0, %x0, %acc : vector<4xf32>
+  %acc1 = vector.fmaf %w1, %x1, %acc0 : vector<4xf32>
+  %acc2 = vector.fmaf %w2, %x2, %acc1 : vector<4xf32>
+  %acc3 = vector.fmaf %w3, %x3, %acc2 : vector<4xf32>
+  %result = scf.select %use, %acc3, %acc : vector<4xf32>
+  func.return %result : vector<4xf32>
+}
