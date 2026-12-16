@@ -114,6 +114,16 @@ class registry {
                     /* kernels  */
                     // softmax/soft_max_f32.loom
                     ggml_hrx_symbol_soft_max_f32);
+        register_op({ GGML_OP_FLASH_ATTN_EXT },
+                    /* compute  */ ggml_hrx_op_flash_attn_ext,
+                    /* supports */ ggml_hrx_supports_flash_attn_ext,
+                    /* kernels  */
+                    // flash_attn/flash_attn_ext_f32_f16.loom
+                    ggml_hrx_symbol_flash_attn_ext_f32_f16,
+                    // flash_attn/flash_attn_ext_f32_f16_wmma.loom
+                    ggml_hrx_symbol_flash_attn_ext_f32_f16_wmma,
+                    // flash_attn/flash_attn_ext_reduce_f32.loom
+                    ggml_hrx_symbol_flash_attn_ext_reduce_f32);
         register_op({ GGML_OP_MUL_MAT },
                     /* compute  */ ggml_hrx_op_mul_mat,
                     /* supports */ ggml_hrx_supports_mul_mat,
