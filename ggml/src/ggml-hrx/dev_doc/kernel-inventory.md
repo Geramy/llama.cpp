@@ -16,5 +16,7 @@
 | `GGML_OP_ROPE` | [`ggml_rope_f32`](../kernels/rope/rope_f32.loom#L14) |
 | `GGML_OP_PAD` | [`ggml_pad_f32`](../kernels/copy/pad_f32.loom#L7) |
 | `GGML_OP_FILL` | None |
+| `GGML_OP_SSM_CONV` | [`ggml_ssm_conv_f32`](../kernels/ssm_conv/ssm_conv_f32.loom#L9), [`ggml_ssm_conv_f32_tiled`](../kernels/ssm_conv/ssm_conv_f32.loom#L84) |
+| `GGML_OP_GATED_DELTA_NET` | [`ggml_gated_delta_net_f32`](../kernels/gated_delta_net/gated_delta_net_f32.loom#L23) |
 | `GGML_OP_UNARY` | [`ggml_unary_f32`](../kernels/elementwise/unary_f32.loom#L72), [`ggml_unary_f32_rows`](../kernels/elementwise/unary_f32.loom#L148) |
 | `GGML_OP_GLU` | [`ggml_swiglu_f32`](../kernels/elementwise/swiglu_f32.loom#L18), [`ggml_swiglu_f32_rows`](../kernels/elementwise/swiglu_f32.loom#L96) |

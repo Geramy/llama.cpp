@@ -114,6 +114,18 @@ class registry {
                     /* kernels  */
                     // softmax/soft_max_f32.loom
                     ggml_hrx_symbol_soft_max_f32);
+        register_op({ GGML_OP_SSM_CONV },
+                    /* compute  */ ggml_hrx_op_ssm_conv,
+                    /* supports */ ggml_hrx_supports_ssm_conv,
+                    /* kernels  */
+                    // ssm_conv/ssm_conv_f32.loom
+                    ggml_hrx_symbol_ssm_conv_f32, ggml_hrx_symbol_ssm_conv_f32_tiled);
+        register_op({ GGML_OP_GATED_DELTA_NET },
+                    /* compute  */ ggml_hrx_op_gated_delta_net,
+                    /* supports */ ggml_hrx_supports_gated_delta_net,
+                    /* kernels  */
+                    // gated_delta_net/gated_delta_net_f32.loom
+                    ggml_hrx_symbol_gated_delta_net_f32);
         register_op({ GGML_OP_MUL_MAT },
                     /* compute  */ ggml_hrx_op_mul_mat,
                     /* supports */ ggml_hrx_supports_mul_mat,
