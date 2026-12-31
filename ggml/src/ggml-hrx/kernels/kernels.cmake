@@ -15,6 +15,9 @@ set(GGML_HRX_KERNEL_SOURCES
     rows/get_rows_f32.loom
     rows/get_rows_q4_k.loom
     softmax/soft_max_f32.loom
+    flash_attn/flash_attn_ext_f32_f16.loom
+    flash_attn/flash_attn_ext_f32_f16_wmma.loom
+    flash_attn/flash_attn_ext_reduce_f32.loom
     matmul/x_f16.loom
 )
 
@@ -25,6 +28,7 @@ set(GGML_HRX_KERNEL_LIBS
     motifs/q4_0.loom
     matmul/lib/mm_wmma.loom
     motifs/wmma.loom
+    motifs/flash_attn.loom
     motifs/get_rows.loom
     motifs/float.loom
 )

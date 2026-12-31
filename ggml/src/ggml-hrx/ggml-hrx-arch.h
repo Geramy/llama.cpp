@@ -47,12 +47,22 @@ struct ggml_hrx_tune {
 
     // SOFT_MAX: one workgroup of 64 to 1024 lanes for each row. A lane gets about this many values of a row. 1 or more.
     int64_t soft_max_values_per_lane;
+
+    int64_t fa_target_workgroups;
+    int64_t fa_many_tiles;
+    int64_t fa_long_kv_subblocks;
+    int64_t fa_mid_kv_subblocks;
+    int64_t fa_small_batch;
+    int64_t fa_split_waves;
+    int64_t fa_min_split_subblocks;
+    int64_t fa_max_splits;
 };
 
 struct ggml_hrx_arch {
     const char *          name;        // Architecture that the device reports.
     const char *          loom_target; // Loom AMDGPU target of the kernels.
     bool                  wave32;
+    bool                  wave64;
     ggml_hrx_matrix_op    matrix_op;
     uint32_t              max_workgroups_x;  // Workgroup count limit in x.
     uint32_t              max_workgroups_yz; // Workgroup count limit in y and z.
